@@ -1,66 +1,197 @@
-# ulanzi-desk
+# Ulanzi Mic Pad
 
-درایور مک برای **Ulanzi D200** و **Ulanzi AU05 Vibe Key**. Ulanzi Studio لازم نیست.
+Open-source driver for the **Ulanzi D200** deck and **Ulanzi AU05** mic pad. Ulanzi Studio is not required.
 
-## سخت‌افزار
+درایور متن‌باز برای دک **Ulanzi D200** و میکروفون **Ulanzi AU05**. به Ulanzi Studio نیاز نیست.
 
-| دستگاه | نقش | USB |
+Repo: [https://github.com/Farbod29/Ulanzi_MiC_pad](https://github.com/Farbod29/Ulanzi_MiC_pad)
+
+## English
+
+### Hardware
+
+| Device | Role | USB |
 | --- | --- | --- |
-| D200 | ۱۳ کلید LCD + پنجره عریض | `2207:0019` |
-| AU05 | میکروفون + ۳ کلید + ولوم | دانگل `FFF1:00DD` |
+| D200 | 13 LCD keys + wide display | `2207:0019` |
+| AU05 | mic, 3 keys, knob | dongle `FFF1:00DD` |
 
-کلید میکروفون AU05 اپ انتخاب‌شده روی D200 را جلو می‌آورد و شورتکات دیکته همان اپ را می‌زند. میوت جدا روی کلید `LIVE` است.
+Quit Ulanzi Studio before starting. The two apps cannot own the same USB device.
 
-## اجرا روی مک
+### Run on Mac
+
+Needs Node 20+ and Yarn.
 
 ```bash
-# Ulanzi Studio را کامل ببند
-cd ~/Desktop/code/ulanzi-desk
+git clone https://github.com/Farbod29/Ulanzi_MiC_pad.git
+cd Ulanzi_MiC_pad
 yarn
 yarn devices
 yarn start
 ```
 
-دو کامند استارتاپ:
+First launch asks for **Input Monitoring** and **Accessibility**. If the deck paints but keys do nothing, enable the `node` binary in both lists.
+
+Config file: `~/.ulanzi-desk.json`. The `app` value must match the macOS app name, for example `Cursor` or `Google Chrome`.
+
+### Mac startup
 
 ```bash
-~/Desktop/code/ulanzi-desk/scripts/start-desk.sh
-~/Desktop/code/ulanzi-desk/scripts/ready-mic.sh
+yarn startup
 ```
 
-اولین بار macOS برای Input Monitoring و Accessibility اجازه می‌خواهد. کانفیگ اینجاست:
+This copies the runtime to `~/Library/Application Support/UlanziMicPad`, installs a LaunchAgent, and starts the driver at login. The copy is required because macOS blocks LaunchAgents from reading Desktop, Documents, and Downloads. Log: `~/Library/Logs/ulanzi-desk.log`.
 
-`~/.ulanzi-desk.json`
+If the deck starts at login but keys do nothing, add the `node` binary to Accessibility. A login agent does not inherit Terminal's permission.
 
-نام `app` باید همان اسم اپ در `/Applications` باشد، مثلا `Cursor` یا `Google Chrome`.
+Turn startup off:
 
-## کنترل‌ها
+```bash
+yarn startup:off
+```
+
+The two boot commands, if you want to call them yourself:
+
+```bash
+./scripts/start-desk.sh
+./scripts/ready-mic.sh
+```
+
+### Windows startup
+
+Windows can place a shortcut in the Startup folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-startup-windows.ps1
+```
+
+Remove it with `scripts\uninstall-startup-windows.ps1`.
+
+App launching, dictation shortcuts, and mic volume control currently use macOS APIs. The Windows shortcut can start the process, but full key control is macOS-only for now.
+
+### Controls
 
 D200:
 
-- کلیدهای هدف: اپ را باز می‌کند و همان را هدف میکروفون می‌گذارد
-- `LIVE` / `MUTED`: میوت
-- `FOCUS`: همان هدف را جلو می‌آورد
-- `NEXT`: هدف بعدی
-- پنجره عریض: وضعیت میوت + اسم هدف
+- Target keys open that app and make it the mic target
+- `LIVE` / `MUTED` toggles mute
+- `FOCUS` brings the current target forward
+- `NEXT` selects the next target
 
 AU05:
 
-- میکروفون: اپ هدف را باز می‌کند و دیکته را روشن/خاموش می‌کند
+- Mic starts or stops dictation in the selected app
+- Middle check key stops dictation if needed, then sends with Enter
+- X cancels dictation so you can record again
+- Knob left/right changes the target
+
+Default dictation shortcuts:
+
 - Cursor: `Cmd+Shift+Space`
+- ChatGPT: `Cmd+Shift+D`
 - Antigravity: `Ctrl+M`
-- ChatGPT: `Ctrl+Shift+D`
 
-شورتکات‌ها در `~/.ulanzi-desk.json` قابل تغییرند.
+Change shortcuts in `~/.ulanzi-desk.json`.
 
-- تیک: فوکوس هدف + Enter
-- ضربدر: Escape
-- ولوم: چپ/راست هدف را عوض می‌کند، فشار = فوکوس
-
-## تست بدون سخت‌افزار
+### Test
 
 ```bash
 yarn test
 ```
 
-پروتکل D200 از کارهای MIT مربوط به Companion/strmdck آمده. پروتکل AU05 از مستندات MIT پروژه‌های vibed / vibekey-driver / ulanzi-au05-keys.
+## فارسی
+
+### سخت‌افزار
+
+| دستگاه | نقش | USB |
+| --- | --- | --- |
+| D200 | ۱۳ کلید LCD و نمایشگر عریض | `2207:0019` |
+| AU05 | میکروفون، ۳ کلید، ولوم | دانگل `FFF1:00DD` |
+
+قبل از اجرا Ulanzi Studio را کامل ببند. هر دو برنامه نمی‌توانند هم‌زمان دستگاه USB را بگیرند.
+
+### اجرا روی مک
+
+Node 20 به بالا و Yarn لازم است.
+
+```bash
+git clone https://github.com/Farbod29/Ulanzi_MiC_pad.git
+cd Ulanzi_MiC_pad
+yarn
+yarn devices
+yarn start
+```
+
+بار اول macOS برای **Input Monitoring** و **Accessibility** اجازه می‌خواهد. اگر صفحه دک روشن شد ولی کلیدها کار نکرد، همان `node` را در هر دو لیست روشن کن.
+
+فایل تنظیمات: `~/.ulanzi-desk.json`. مقدار `app` باید همان اسم اپ در مک باشد، مثلاً `Cursor` یا `Google Chrome`.
+
+### استارتاپ مک
+
+```bash
+yarn startup
+```
+
+این دستور برنامه را در `~/Library/Application Support/UlanziMicPad` کپی می‌کند، LaunchAgent می‌سازد و موقع لاگین بالا می‌آورد. کپی لازم است چون macOS به LaunchAgent اجازه خواندن Desktop و Documents و Downloads را نمی‌دهد. لاگ: `~/Library/Logs/ulanzi-desk.log`.
+
+اگر بعد از لاگین دک روشن شد ولی کلیدها کار نکرد، `node` را در Accessibility اضافه کن. ایجنت لاگین اجازه Terminal را به ارث نمی‌برد.
+
+خاموش کردن استارتاپ:
+
+```bash
+yarn startup:off
+```
+
+اگر بخواهی خودت دستی اجرا کنی:
+
+```bash
+./scripts/start-desk.sh
+./scripts/ready-mic.sh
+```
+
+### استارتاپ ویندوز
+
+میانبر استارتاپ ویندوز با این دستور ساخته می‌شود:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-startup-windows.ps1
+```
+
+حذف میانبر: `scripts\uninstall-startup-windows.ps1`.
+
+باز کردن اپ، شورتکات دیکته و ولوم میکروفون فعلاً با API مک کار می‌کند. میانبر ویندوز می‌تواند پروسه را اجرا کند، ولی کنترل کامل کلیدها فعلاً فقط روی مک است.
+
+### کنترل‌ها
+
+D200:
+
+- کلید هدف، همان اپ را باز می‌کند و مقصد میکروفون می‌گذارد
+- `LIVE` / `MUTED` میوت را عوض می‌کند
+- `FOCUS` اپ فعلی را جلو می‌آورد
+- `NEXT` هدف بعدی را انتخاب می‌کند
+
+AU05:
+
+- میکروفون دیکته اپ انتخاب‌شده را شروع یا قطع می‌کند
+- دکمه وسط، اگر ضبط روشن باشد اول قطع می‌کند، بعد با Enter می‌فرستد
+- ضربدر دیکته را کنسل می‌کند تا از اول ضبط کنی
+- ولوم چپ و راست هدف را عوض می‌کند
+
+شورتکات پیش‌فرض دیکته:
+
+- Cursor: `Cmd+Shift+Space`
+- ChatGPT: `Cmd+Shift+D`
+- Antigravity: `Ctrl+M`
+
+شورتکات‌ها در `~/.ulanzi-desk.json` قابل تغییرند.
+
+### تست
+
+```bash
+yarn test
+```
+
+## Protocol notes
+
+D200 framing follows the MIT Companion/strmdck work. AU05 framing follows the MIT vibekey-driver and ulanzi-au05-keys notes.
+
+License: MIT
