@@ -1,0 +1,85 @@
+{
+  "brightness": 80,
+  "targets": [
+    {
+      "id": "cursor",
+      "label": "CURSOR",
+      "app": "Cursor",
+      "kind": "agent",
+      "logo": "cursor",
+      "color": [18, 18, 22],
+      "focus": [],
+      "voice": [{ "key": 49, "mods": ["command", "shift"] }]
+    },
+    {
+      "id": "claude",
+      "label": "CLAUDE",
+      "app": "Claude",
+      "kind": "agent",
+      "logo": "claude",
+      "color": [48, 28, 20],
+      "focus": [],
+      "voice": [{ "key": 63, "mods": [] }, { "key": 63, "mods": [] }]
+    },
+    {
+      "id": "chatgpt",
+      "label": "CHATGPT",
+      "app": "ChatGPT",
+      "kind": "agent",
+      "logo": "chatgpt",
+      "color": [12, 36, 30],
+      "focus": [],
+      "voice": [{ "key": 2, "mods": ["command", "shift"] }]
+    },
+    {
+      "id": "antigravity",
+      "label": "ANTIGRAV",
+      "app": "Antigravity",
+      "kind": "agent",
+      "logo": "antigravity",
+      "color": [16, 24, 48],
+      "focus": [{ "key": 37, "mods": ["command"] }],
+      "voice": [{ "key": 46, "mods": ["control"] }]
+    },
+    {
+      "id": "codex",
+      "label": "CODEX",
+      "app": "Terminal",
+      "kind": "agent",
+      "logo": "codex",
+      "color": [20, 24, 20],
+      "focus": [],
+      "voice": [{ "key": 96, "mods": [] }]
+    },
+    {
+      "id": "chrome",
+      "label": "CHROME",
+      "app": "Google Chrome",
+      "kind": "app",
+      "logo": "chrome",
+      "color": [24, 28, 36],
+      "focus": [],
+      "voice": [{ "key": 63, "mods": [] }, { "key": 63, "mods": [] }]
+    },
+    {
+      "id": "terminal",
+      "label": "TERM",
+      "app": "Terminal",
+      "kind": "app",
+      "logo": "terminal",
+      "color": [16, 20, 16],
+      "focus": [],
+      "voice": [{ "key": 63, "mods": [] }, { "key": 63, "mods": [] }]
+    },
+    {
+      "id": "finder",
+      "label": "FINDER",
+      "app": "Finder",
+      "kind": "app",
+      "logo": "finder",
+      "color": [24, 28, 36],
+      "focus": [],
+      "voice": []
+    }
+  ]
+}

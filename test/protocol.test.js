@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  decodeReport,
+  encodeReport,
+  encryptBlock,
+  handshake,
+  handshakeOk,
+  parseKeyEvent,
+} from '../src/au05-protocol.js'
+import {
+  Command,
+  buildChunkedPackets,
+  buildSimplePacket,
+  isPayloadSafe,
+  parseIncoming,
+} from '../src/d200-protocol.js'
+import { decodePng, renderKey } from '../src/png.js'
+import { loadIcon } from '../src/icons.js'
+import { buildButtonZip } from '../src/zip.js'
+
+test('AU05 TEA zero block matches captured padding', () => {
+  assert.deepEqual(encryptBlock([0, 0, 0, 0, 0, 0, 0, 0]), [0x38, 0x90, 0xc4, 0x99, 0xa3, 0x60, 0xaa, 0xad])
+})
+
+test('AU05 report roundtrip', () => {
+  const msg = [0x06, 0x01, 0x23, 0x00, 0x01]
+  const report = encodeReport(msg)
+  assert.equal(report.length, 64)
+  assert.equal(report[0], 0x55)
+  assert.deepEqual(decodeReport(report).slice(0, msg.length), msg)
+  assert.deepEqual(decodeReport(report.subarray(1)).slice(0, msg.length), msg)
+})
+
+test('AU05 handshake accepts captured reply', () => {
+  const nonce = 0x3f7a4c9e
+  assert.deepEqual(handshake(nonce), [0x06, 0x02, 0x05, 0x01, 0x0e, 0x9e, 0x4c, 0x7a, 0x3f])
+  const reply = [0x06, 0x02, 0x05, 0x11, 0x01, 0xf3, 0xf3, 0x42, 0xfe]
+  assert.equal(handshakeOk(reply, nonce), true)
+  assert.equal(handshakeOk(reply, nonce ^ 1), false)
+})
+
+test('AU05 mic press decodes', () => {
+  const plain = [0x8b, 0x10, 0x6f, 0x01, 0x00]
+  assert.deepEqual(parseKeyEvent(plain), { index: 0, name: 'mic', down: true })
+})
+
+test('D200 brightness packet header', () => {
+  const packet = buildSimplePacket(Command.SET_BRIGHTNESS, Buffer.from('80'))
+  assert.equal(packet.length, 1024)
+  assert.equal(packet[0], 0x7c)
+  assert.equal(packet.readUInt16BE(2), 0x000a)
+  assert.equal(packet.readUInt32LE(4), 2)
+})
+
+test('D200 button press parse', () => {
+  const packet = Buffer.alloc(1024)
+  packet[0] = 0x7c
+  packet[1] = 0x7c
+  packet.writeUInt16BE(0x0101, 2)
+  packet.writeUInt32LE(4, 4)
+  packet[8] = 0
+  packet[9] = 10
+  packet[10] = 1
+  packet[11] = 1
+  const parsed = parseIncoming(packet)
+  assert.equal(parsed.kind, 'input')
+  assert.equal(parsed.event.index, 10)
+  assert.equal(parsed.event.action, 'press')
+  const withId = Buffer.concat([Buffer.from([0]), packet])
+  assert.equal(parseIncoming(withId).event.index, 10)
+})
+
+test('D200 zip is chunk-safe and png renders', async () => {
+  const icon = loadIcon('cursor')
+  assert.equal(icon.width, 128)
+  const png = renderKey({ title: 'CURSOR', logo: 'cursor', icon, bg: [20, 110, 70] })
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  assert.equal(decodePng(png).width, 196)
+  const zip = await buildButtonZip([{ col: 0, row: 0, png }], png)
+  assert.equal(isPayloadSafe(zip), true)
+  const packets = buildChunkedPackets(Command.SET_BUTTONS, zip)
+  assert.equal(packets[0].length, 1024)
+  assert.ok(packets.length >= 1)
+})

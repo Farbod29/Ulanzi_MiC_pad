@@ -1,0 +1,21 @@
+{
+  "name": "ulanzi-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mac driver for Ulanzi D200 + AU05 without Ulanzi Studio",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js",
+    "devices": "node src/index.js --devices",
+    "boot": "zsh scripts/start-desk.sh",
+    "boot:mic": "zsh scripts/ready-mic.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "node-hid": "^3.1.2"
+  }
+}
