@@ -30,6 +30,11 @@ cat > "$PLIST" <<EOF
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>StandardOutPath</key>
   <string>${LOG}</string>
   <key>StandardErrorPath</key>
@@ -41,6 +46,5 @@ EOF
 launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}"
-"$SUPPORT/scripts/boot.sh"
 echo "Mac startup on: ${PLIST}"
 echo "runtime copy: ${SUPPORT}"

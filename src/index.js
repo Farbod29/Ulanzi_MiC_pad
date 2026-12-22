@@ -102,6 +102,7 @@ class Desk {
     this.au05Authed = false
     this.writeChain = Promise.resolve()
     this.au05Timer = null
+    this.d200Timer = null
   }
 
   dropAu05() {
@@ -268,10 +269,11 @@ class Desk {
     if (name === 'left') await this.select(this.selected - 1, false)
   }
 
-  startD200() {
+  startD200(quiet = false) {
+    if (this.d200) return
     this.d200 = openD200()
     if (!this.d200) {
-      console.log('D200 not found')
+      if (!quiet) console.log('D200 not found')
       return
     }
     console.log('D200 open')
@@ -279,17 +281,29 @@ class Desk {
       const parsed = parseIncoming(data)
       if (parsed?.kind === 'input') this.queue(() => this.onD200(parsed.event))
     })
-    this.d200.on('error', (err) => console.error('D200', err))
+    this.d200.on('error', (err) => {
+      console.error('D200', err)
+      try {
+        this.d200?.close()
+      } catch {}
+      this.d200 = null
+    })
     writeD200(this.d200, buildSimplePacket(Command.SET_BRIGHTNESS, encodeBrightness(this.config.brightness ?? 80)))
     this.queue(() => this.paint())
-    setInterval(() => {
-      if (!this.d200) return
-      try {
-        writeD200(this.d200, buildSimplePacket(Command.SET_BRIGHTNESS, encodeBrightness(this.config.brightness ?? 80)))
-      } catch (err) {
-        console.error('D200 keepalive', err)
-      }
-    }, 5000)
+    if (!this.d200Timer) {
+      this.d200Timer = setInterval(() => {
+        if (!this.d200) return
+        try {
+          writeD200(this.d200, buildSimplePacket(Command.SET_BRIGHTNESS, encodeBrightness(this.config.brightness ?? 80)))
+        } catch (err) {
+          console.error('D200 keepalive', err)
+          try {
+            this.d200?.close()
+          } catch {}
+          this.d200 = null
+        }
+      }, 5000)
+    }
   }
 
   startAu05(quiet = false) {
@@ -355,6 +369,7 @@ const desk = new Desk(loadConfig())
 desk.startD200()
 desk.startAu05()
 setInterval(() => {
+  if (!desk.d200) desk.startD200(true)
   if (!desk.au05) desk.startAu05(true)
 }, 2000)
 console.log(`config ${CONFIG_PATH}`)
