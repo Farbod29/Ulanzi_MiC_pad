@@ -85,6 +85,19 @@ export function hooks(enabled) {
 export function micEnable(enabled) {
   return [0x01, 0x01, 0x2a, 0x00, enabled ? 1 : 0]
 }
+export function lightQuery() {
+  return [0x01, 0x0b, 0x88, 0x01]
+}
+export function lightMode(mode) {
+  return [0x01, 0x0b, 0x88, 0x04, 0x01, 0x00, mode]
+}
+export function lightBrightness(level) {
+  return [0x01, 0x0b, 0x88, 0x04, 0x02, 0x00, 0x00, level]
+}
+export function parseLightReply(plain) {
+  if (!plain || plain[0] !== 0x81 || plain[1] !== 0x0b || plain[2] !== 0x88 || plain[3] !== 0x11) return null
+  return { mode: plain[6], brightness: plain[7] }
+}
 
 export function parseKeyEvent(plain) {
   if (!plain || plain[0] !== 0x8b || plain[1] !== 0x10) return null

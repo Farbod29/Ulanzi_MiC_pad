@@ -214,6 +214,17 @@ function blit(dst, dw, dh, src, sw, sh, dx, dy, size) {
   }
 }
 
+function drawMuteBadge(rgba, width, height) {
+  const cx = width - 36
+  const cy = 36
+  disc(rgba, width, height, cx, cy, 22, [170, 28, 28])
+  ring(rgba, width, height, cx, cy, 16, [255, 255, 255], 3)
+  for (let i = -12; i <= 12; i++) {
+    px(rgba, width, height, cx + i, cy + i, [255, 255, 255])
+    px(rgba, width, height, cx + i, cy + i + 1, [255, 255, 255])
+  }
+}
+
 function drawMic(rgba, width, height) {
   const cx = Math.floor(width / 2)
   const cy = Math.floor(height * 0.36)
@@ -246,6 +257,7 @@ export function renderKey({
   fg = [255, 255, 255],
   logo = '',
   icon = null,
+  muted = false,
 }) {
   const rgba = Buffer.alloc(width * height * 4)
   fill(rgba, width, height, bg)
@@ -253,6 +265,7 @@ export function renderKey({
     const size = Math.min(118, width - 36, height - 58)
     blit(rgba, width, height, icon.rgba, icon.width, icon.height, Math.floor((width - size) / 2), 16, size)
   } else if (logo === 'mic') drawMic(rgba, width, height)
+  if (muted) drawMuteBadge(rgba, width, height)
   const scale = title.length > 8 ? 3 : 4
   const labeled = Boolean(icon || logo)
   drawText(rgba, width, height, title, fg, scale, labeled ? Math.floor(height * 0.74) : Math.floor(height * 0.38))

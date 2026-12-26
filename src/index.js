@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { readFileSync, existsSync, copyFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -14,8 +15,12 @@ import {
   handshakeOk,
   hooks,
   isHeartbeat,
+  lightBrightness,
+  lightMode,
+  lightQuery,
   micEnable,
   parseKeyEvent,
+  parseLightReply,
 } from './au05-protocol.js'
 import {
   Command,
@@ -30,7 +35,7 @@ import {
   slotFromIndex,
 } from './d200-protocol.js'
 import { loadIcon } from './icons.js'
-import { KEY, openApp, sendChords, sendKey, setSystemInputMuted, waitForApp } from './mac.js'
+import { KEY, frontmostApp, openApp, sendChords, sendKey, setSystemInputMuted, waitForApp } from './mac.js'
 import { renderKey } from './png.js'
 import { buildButtonZip } from './zip.js'
 
@@ -95,6 +100,7 @@ class Desk {
     this.targets = config.targets ?? []
     this.selected = 0
     this.muted = false
+    this.appMuted = new Set()
     this.listening = false
     this.d200 = null
     this.au05 = null
@@ -130,21 +136,26 @@ class Desk {
       if (index < this.targets.length) {
         const item = this.targets[index]
         const active = index === this.selected
+        const muted = this.appMuted.has(item.id)
         return {
           ...slot,
           png: renderKey({
-            title: item.label,
+            title: muted ? 'MUTED' : item.label,
             logo: item.logo,
             icon: loadIcon(item.logo),
-            bg: active ? [20, 110, 70] : item.color ?? [28, 28, 32],
+            muted,
+            bg: muted ? [90, 22, 22] : active ? [20, 110, 70] : item.color ?? [28, 28, 32],
           }),
         }
+      }
+      if (index === 8) {
+        return { ...slot, png: renderKey({ title: 'APP', subtitle: 'MUTE', bg: [72, 28, 28] }) }
       }
       if (index === 10) {
         return {
           ...slot,
           png: renderKey({
-            title: this.muted ? 'MUTED' : 'LIVE',
+            title: this.muted ? 'MUTED' : 'MASTER',
             logo: 'mic',
             bg: this.muted ? [140, 28, 28] : [20, 90, 50],
           }),
@@ -169,18 +180,37 @@ class Desk {
     for (const packet of buildChunkedPackets(Command.SET_BUTTONS, zip)) writeD200(this.d200, packet)
   }
 
+  writeAu05(message) {
+    if (!this.au05) return
+    try {
+      this.au05.write([...encodeReport(message)])
+    } catch (err) {
+      console.error('AU05 write failed', err)
+    }
+  }
+
+  applyLight(live) {
+    this.writeAu05(lightMode(live ? 2 : 3))
+    this.writeAu05(lightBrightness(live ? 12 : 1))
+    this.writeAu05(lightQuery())
+  }
+
   async setMuted(muted) {
     this.muted = muted
-    if (this.au05) {
-      try {
-        this.au05.write([...encodeReport(micEnable(!muted))])
-      } catch (err) {
-        console.error('AU05 mic enable failed', err)
-      }
-    }
+    this.writeAu05(micEnable(!muted))
+    this.applyLight(!muted)
     await setSystemInputMuted(muted)
-    const target = this.current()
-    console.log(`${muted ? 'MUTE' : 'LIVE'} -> ${target.label} (${target.app})`)
+    console.log(`${muted ? 'MASTER MUTE' : 'MASTER LIVE'}`)
+    await this.paint()
+  }
+
+  async toggleAppMute() {
+    const name = await frontmostApp()
+    const target =
+      this.targets.find((item) => item.app.toLowerCase() === name.toLowerCase()) ?? this.current()
+    if (this.appMuted.has(target.id)) this.appMuted.delete(target.id)
+    else this.appMuted.add(target.id)
+    console.log(`${this.appMuted.has(target.id) ? 'APP MUTE' : 'APP LIVE'} -> ${target.label}`)
     await this.paint()
   }
 
@@ -202,31 +232,39 @@ class Desk {
       await this.select(index, true)
       return
     }
+    if (index === 8) await this.toggleAppMute()
     if (index === 10) await this.setMuted(!this.muted)
     if (index === 11 && this.current().app) await openApp(this.current().app)
     if (index === 12) await this.select(this.selected + 1, true)
   }
 
+  async focusedTarget() {
+    const name = await frontmostApp()
+    const match = this.targets.find((item) => item.app.toLowerCase() === name.toLowerCase())
+    if (match) return match
+    return { id: name || 'front', label: (name || 'APP').toUpperCase(), app: name, kind: 'app', voice: [] }
+  }
+
   async talk() {
-    const target = this.current()
+    const target = await this.focusedTarget()
+    if (this.appMuted.has(target.id)) {
+      console.log(`APP MUTE blocks ${target.label}`)
+      await this.paint()
+      return
+    }
     if (this.muted) await this.setMuted(false)
     else {
       await setSystemInputMuted(false)
-      if (this.au05) {
-        try {
-          this.au05.write([...encodeReport(micEnable(true))])
-        } catch (err) {
-          console.error('AU05 mic enable failed', err)
-        }
-      }
-    }
-    if (target.app && !(await waitForApp(target.app, 250))) {
-      await openApp(target.app)
-      await waitForApp(target.app)
+      this.writeAu05(micEnable(true))
+      this.applyLight(true)
     }
     await sendChords(target.voice ?? [])
     this.listening = !this.listening
-    console.log(`${this.listening ? 'TALK' : 'STOP'} -> ${target.label}`)
+    if (this.listening && process.platform === 'darwin') {
+      const beep = spawn('afplay', ['/System/Library/Sounds/Tink.aiff'], { stdio: 'ignore', detached: true })
+      beep.unref()
+    }
+    console.log(`${this.listening ? 'TALK' : 'STOP'} -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
 
@@ -322,10 +360,17 @@ class Desk {
       if (handshakeOk(plain, this.nonce)) {
         this.au05Authed = true
         this.au05.write([...encodeReport(hooks(true))])
+        this.writeAu05(micEnable(!this.muted))
+        this.applyLight(!this.muted)
         console.log('AU05 session ready')
         return
       }
       if (isHeartbeat(plain)) return
+      const light = parseLightReply(plain)
+      if (light) {
+        console.log(`AU05 light mode=${light.mode} brightness=${light.brightness}`)
+        return
+      }
       const key = parseKeyEvent(plain)
       if (key) this.queue(() => this.onAu05(key.name, key.down))
     })

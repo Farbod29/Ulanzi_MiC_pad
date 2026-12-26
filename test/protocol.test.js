@@ -6,7 +6,10 @@ import {
   encryptBlock,
   handshake,
   handshakeOk,
+  lightBrightness,
+  lightMode,
   parseKeyEvent,
+  parseLightReply,
 } from '../src/au05-protocol.js'
 import {
   Command,
@@ -38,6 +41,15 @@ test('AU05 handshake accepts captured reply', () => {
   const reply = [0x06, 0x02, 0x05, 0x11, 0x01, 0xf3, 0xf3, 0x42, 0xfe]
   assert.equal(handshakeOk(reply, nonce), true)
   assert.equal(handshakeOk(reply, nonce ^ 1), false)
+})
+
+test('AU05 light commands match the Studio field layout', () => {
+  assert.deepEqual(lightMode(2), [0x01, 0x0b, 0x88, 0x04, 0x01, 0x00, 0x02])
+  assert.deepEqual(lightBrightness(12), [0x01, 0x0b, 0x88, 0x04, 0x02, 0x00, 0x00, 12])
+  assert.deepEqual(parseLightReply([0x81, 0x0b, 0x88, 0x11, 0x00, 0x00, 0x02, 0x07]), {
+    mode: 2,
+    brightness: 7,
+  })
 })
 
 test('AU05 mic press decodes', () => {

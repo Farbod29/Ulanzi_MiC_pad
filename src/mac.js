@@ -33,13 +33,26 @@ export async function sendKey(key, modifiers = []) {
   }
   const using = modifiers.length ? ` using {${modifiers.map((m) => `${m} down`).join(', ')}}` : ''
   const script = `tell application "System Events" to key code ${key}${using}`
-  await execFileAsync('osascript', ['-e', script])
+  await execFileAsync('osascript', ['-e', script], { timeout: 2500 })
 }
 
 export async function sendChords(chords = []) {
   for (const chord of chords) {
     await sendKey(chord.key, chord.mods ?? [])
     await sleep(80)
+  }
+}
+
+export async function frontmostApp() {
+  if (process.platform !== 'darwin') return ''
+  try {
+    const { stdout: asn } = await execFileAsync('lsappinfo', ['front'])
+    const { stdout } = await execFileAsync('lsappinfo', ['info', '-only', 'name', asn.trim()])
+    const match = stdout.match(/"LSDisplayName"="([^"]+)"/)
+    return match?.[1] ?? ''
+  } catch (err) {
+    console.error('frontmost app failed', err.stderr || err.message)
+    return ''
   }
 }
 
