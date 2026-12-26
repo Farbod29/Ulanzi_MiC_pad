@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { readFileSync, existsSync, copyFileSync } from 'node:fs'
+import { readFileSync, existsSync, copyFileSync, unlinkSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,7 +36,7 @@ import {
   slotFromIndex,
 } from './d200-protocol.js'
 import { loadIcon } from './icons.js'
-import { KEY, frontmostApp, openApp, sendChords, sendKey, setSystemInputMuted, waitForApp } from './mac.js'
+import { KEY, appMatches, frontmostApp, openApp, sendChords, sendKey, setSystemInputMuted, waitForApp } from './mac.js'
 import { renderKey } from './png.js'
 import { buildButtonZip } from './zip.js'
 
@@ -207,7 +208,7 @@ class Desk {
   async toggleAppMute() {
     const name = await frontmostApp()
     const target =
-      this.targets.find((item) => item.app.toLowerCase() === name.toLowerCase()) ?? this.current()
+      this.targets.find((item) => appMatches(name, item.app)) ?? this.current()
     if (this.appMuted.has(target.id)) this.appMuted.delete(target.id)
     else this.appMuted.add(target.id)
     console.log(`${this.appMuted.has(target.id) ? 'APP MUTE' : 'APP LIVE'} -> ${target.label}`)
@@ -240,7 +241,7 @@ class Desk {
 
   async focusedTarget() {
     const name = await frontmostApp()
-    const match = this.targets.find((item) => item.app.toLowerCase() === name.toLowerCase())
+    const match = this.targets.find((item) => appMatches(name, item.app))
     if (match) return match
     return { id: name || 'front', label: (name || 'APP').toUpperCase(), app: name, kind: 'app', voice: [] }
   }
@@ -258,13 +259,17 @@ class Desk {
       this.writeAu05(micEnable(true))
       this.applyLight(true)
     }
+    if (this.listening) {
+      console.log(`TALK already -> ${target.label} (${target.app || 'front'})`)
+      return
+    }
     await sendChords(target.voice ?? [])
-    this.listening = !this.listening
-    if (this.listening && process.platform === 'darwin') {
+    this.listening = true
+    if (process.platform === 'darwin') {
       const beep = spawn('afplay', ['/System/Library/Sounds/Tink.aiff'], { stdio: 'ignore', detached: true })
       beep.unref()
     }
-    console.log(`${this.listening ? 'TALK' : 'STOP'} -> ${target.label} (${target.app || 'front'})`)
+    console.log(`TALK -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
 
@@ -278,22 +283,22 @@ class Desk {
   }
 
   async sendVoice() {
-    const target = await this.focusTarget()
+    const target = await this.focusedTarget()
     if (this.listening) {
       await sendChords(target.voice ?? [])
-      await new Promise((resolve) => setTimeout(resolve, 2200))
+      await new Promise((resolve) => setTimeout(resolve, 3500))
       this.listening = false
     }
     await sendKey(KEY.return)
-    console.log(`SEND -> ${target.label}`)
+    console.log(`SEND -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
 
   async cancelVoice() {
-    const target = await this.focusTarget()
+    const target = await this.focusedTarget()
     await sendKey(KEY.escape)
     this.listening = false
-    console.log(`CANCEL -> ${target.label}`)
+    console.log(`CANCEL -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
 
@@ -372,7 +377,10 @@ class Desk {
         return
       }
       const key = parseKeyEvent(plain)
-      if (key) this.queue(() => this.onAu05(key.name, key.down))
+      if (key) {
+        if (key.down) console.log(`AU05 ${key.name}`)
+        this.queue(() => this.onAu05(key.name, key.down))
+      }
     })
     this.au05.on('error', (err) => {
       console.error('AU05', err)
@@ -413,6 +421,19 @@ if (process.argv.includes('--devices')) {
 const desk = new Desk(loadConfig())
 desk.startD200()
 desk.startAu05()
+const deskSock = join(homedir(), 'Library/Application Support/UlanziMicPad/desk.sock')
+try {
+  unlinkSync(deskSock)
+} catch {}
+createServer((sock) => {
+  sock.on('data', (chunk) => {
+    const line = chunk.toString().trim()
+    if (line === 'mic') desk.queue(() => desk.talk())
+    if (line === 'check') desk.queue(() => desk.sendVoice())
+    if (line === 'cancel') desk.queue(() => desk.cancelVoice())
+    sock.end('OK\n')
+  })
+}).listen(deskSock)
 setInterval(() => {
   if (!desk.d200) desk.startD200(true)
   if (!desk.au05) desk.startAu05(true)

@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process'
+import { createConnection } from 'node:net'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -26,14 +29,39 @@ export async function setSystemInputMuted(muted) {
   await execFileAsync('osascript', ['-e', script])
 }
 
+function nodeMicSocket() {
+  return process.env.NODEMIC_SOCK || join(homedir(), 'Library/Application Support/UlanziMicPad/nodemic.sock')
+}
+
 export async function sendKey(key, modifiers = []) {
   if (process.platform !== 'darwin') {
     console.log(`[dry] key ${modifiers.join('+')} ${key}`)
     return
   }
-  const using = modifiers.length ? ` using {${modifiers.map((m) => `${m} down`).join(', ')}}` : ''
-  const script = `tell application "System Events" to key code ${key}${using}`
-  await execFileAsync('osascript', ['-e', script], { timeout: 2500 })
+  const payload = `KEY ${key} ${modifiers.join(',')}\n`
+  await new Promise((resolve, reject) => {
+    const sock = createConnection(nodeMicSocket())
+    let reply = ''
+    const timer = setTimeout(() => {
+      sock.destroy()
+      reject(new Error('NodeMic key timeout'))
+    }, 2500)
+    sock.on('connect', () => sock.write(payload))
+    sock.on('data', (chunk) => {
+      reply += chunk.toString()
+    })
+    sock.on('end', () => {
+      clearTimeout(timer)
+      const line = reply.trim()
+      if (line === 'OK') resolve()
+      else reject(new Error(line || 'NodeMic key failed'))
+    })
+    sock.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+  })
+  console.log(`KEY ok code=${key} mods=${modifiers.join('+') || '-'}`)
 }
 
 export async function sendChords(chords = []) {
@@ -56,20 +84,19 @@ export async function frontmostApp() {
   }
 }
 
+export function appMatches(frontName, appName) {
+  const front = (frontName || '').toLowerCase()
+  const app = (appName || '').toLowerCase()
+  if (!front || !app) return false
+  if (front === app) return true
+  return app === 'cursor' && front === 'grok build'
+}
+
 export async function waitForApp(appName, timeoutMs = 2500) {
   if (process.platform !== 'darwin') return true
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
-    try {
-      const { stdout } = await execFileAsync('osascript', [
-        '-e',
-        'tell application "System Events" to get name of first process whose frontmost is true',
-      ])
-      if (stdout.trim() === appName) return true
-    } catch (err) {
-      console.error('frontmost check failed', err.stderr || err.message)
-      return false
-    }
+    if (appMatches(await frontmostApp(), appName)) return true
     await sleep(120)
   }
   return false
