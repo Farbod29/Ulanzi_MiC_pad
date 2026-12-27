@@ -21,7 +21,7 @@
       "logo": "claude",
       "color": [48, 28, 20],
       "focus": [],
-      "voice": [{ "key": 63, "mods": [] }, { "key": 63, "mods": [] }]
+      "voice": [{ "key": 2, "mods": ["command"] }]
     },
     {
       "id": "chatgpt",

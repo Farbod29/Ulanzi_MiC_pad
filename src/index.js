@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { readFileSync, existsSync, copyFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -39,6 +40,7 @@ import {
   buildChunkedPackets,
   buildSimplePacket,
   encodeBrightness,
+  encodeSmallWindow,
   parseIncoming,
   slotFromIndex,
 } from './d200-protocol.js'
@@ -57,21 +59,17 @@ import {
 } from './mac.js'
 import { renderKey } from './png.js'
 import { buildButtonZip, buildPartialZip } from './zip.js'
+import {
+  CONFIG_PATH,
+  defaultKeys,
+  loadConfig,
+  parseKey,
+  saveConfig,
+  targetsFromKeys,
+} from './config.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const CONFIG_PATH = join(homedir(), '.ulanzi-desk.json')
-
-function loadConfig() {
-  const defaults = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8'))
-  if (!existsSync(CONFIG_PATH)) copyFileSync(join(ROOT, 'config.example.json'), CONFIG_PATH)
-  const current = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
-  const byId = new Map((current.targets ?? []).map((item) => [item.id, item]))
-  current.targets = defaults.targets.map((item) => ({
-    ...item,
-    app: byId.get(item.id)?.app ?? item.app,
-  }))
-  return current
-}
+const SETTINGS_PORT = 17321
 
 function listDevices() {
   for (const d of HID.devices()) {
@@ -117,6 +115,7 @@ class Desk {
   constructor(config) {
     this.config = config
     this.targets = config.targets ?? []
+    this.keys = config.keys ?? defaultKeys(this.targets)
     this.selected = 0
     this.muted = false
     this.appMuted = new Set()
@@ -151,13 +150,19 @@ class Desk {
     return this.writeChain
   }
 
+  targetById(id) {
+    return this.targets.find((item) => item.id === id) ?? null
+  }
+
   keyPng(index) {
     const slot = LCD_SLOTS[index]
     const target = this.current()
     if (!slot || (slot.col === 3 && slot.row === 2)) return { ...slot }
-    if (index < this.targets.length) {
-      const item = this.targets[index]
-      const active = index === this.selected
+    const parsed = parseKey(this.keys[index])
+    if (parsed.type === 'target') {
+      const item = this.targetById(parsed.id)
+      if (!item) return { ...slot, png: renderKey({ title: '', bg: [16, 16, 18] }) }
+      const active = item.id === target.id
       const muted = this.appMuted.has(item.id)
       return {
         ...slot,
@@ -170,13 +175,13 @@ class Desk {
         }),
       }
     }
-    if (index === 8) {
+    if (parsed.action === 'appMute') {
       return { ...slot, png: renderKey({ title: 'APP', subtitle: 'MUTE', bg: [72, 28, 28] }) }
     }
-    if (index === 9) {
+    if (parsed.action === 'copy') {
       return { ...slot, png: renderKey({ title: 'COPY', subtitle: 'CMD C', bg: [28, 56, 88] }) }
     }
-    if (index === 10) {
+    if (parsed.action === 'masterMute') {
       return {
         ...slot,
         png: renderKey({
@@ -186,10 +191,10 @@ class Desk {
         }),
       }
     }
-    if (index === 11) {
+    if (parsed.action === 'focus') {
       return { ...slot, png: renderKey({ title: 'FOCUS', subtitle: target.label, bg: [32, 48, 88] }) }
     }
-    if (index === 12) {
+    if (parsed.action === 'paste') {
       return { ...slot, png: renderKey({ title: 'PASTE', subtitle: 'CMD V', bg: [28, 72, 56] }) }
     }
     return { ...slot, png: renderKey({ title: '', bg: [16, 16, 18] }) }
@@ -197,13 +202,20 @@ class Desk {
 
   widePng() {
     const target = this.current()
+    const appMuted = this.appMuted.has(target.id)
     return renderKey({
       width: 458,
       height: 196,
-      title: this.muted ? 'MUTED' : 'LIVE',
+      title: appMuted ? 'UNMUTE' : 'MUTE',
       subtitle: this.listening ? `TALK ${target.label}` : target.label,
-      bg: this.muted ? [90, 18, 18] : [16, 42, 32],
+      muted: appMuted,
+      bg: appMuted ? [90, 18, 18] : [16, 42, 32],
     })
+  }
+
+  holdWideImage() {
+    if (!this.d200) return
+    writeD200(this.d200, buildSimplePacket(Command.SET_SMALL_WINDOW, encodeSmallWindow({ mode: 2 })))
   }
 
   async paint(indexes = null) {
@@ -213,12 +225,14 @@ class Desk {
       const buttons = LCD_SLOTS.map((_, index) => this.keyPng(index))
       const zip = await buildButtonZip(buttons, wide)
       for (const packet of buildChunkedPackets(Command.SET_BUTTONS, zip)) writeD200(this.d200, packet)
+      this.holdWideImage()
       this.painted = true
       return
     }
     const buttons = [...new Set(indexes)].map((index) => this.keyPng(index))
     const zip = await buildPartialZip(buttons, wide)
     for (const packet of buildChunkedPackets(Command.PARTIAL_BUTTONS, zip)) writeD200(this.d200, packet)
+    this.holdWideImage()
   }
 
   writeAu05(message) {
@@ -253,29 +267,61 @@ class Desk {
     await this.paint()
   }
 
-  async toggleAppMute() {
-    const target = this.current()
-    const muted = !this.appMuted.has(target.id)
+  async setAppMute(target, muted) {
+    if (!target?.id) return
+    const bundle = target.bundle || (await bundleIdForApp(target.app))
+    if (bundle) await setAppSpeakerMuted(bundle, muted)
     if (muted) this.appMuted.add(target.id)
     else this.appMuted.delete(target.id)
-    const bundle = target.bundle || (await bundleIdForApp(target.app))
-    try {
-      if (bundle) await setAppSpeakerMuted(bundle, muted)
-    } catch (err) {
-      console.error('speaker mute failed', err.message)
-    }
-    console.log(`${muted ? 'APP MUTE' : 'APP LIVE'} -> ${target.label}`)
-    await this.paint([this.selected, 8, 11])
+    console.log(`${muted ? 'APP MUTE' : 'APP UNMUTE'} -> ${target.label}`)
+    await this.paint()
+  }
+
+  async toggleAppMute(target = this.current()) {
+    await this.setAppMute(target, !this.appMuted.has(target.id))
   }
 
   async select(index, launch) {
     if (!this.targets.length) return
     const previous = this.selected
     this.selected = ((index % this.targets.length) + this.targets.length) % this.targets.length
+    if (previous !== this.selected) this.listening = false
     const target = this.current()
     console.log(`target ${target.label}`)
     if (launch && target.app) await openApp(target.app)
-    await this.paint([previous, this.selected, 11])
+    await this.paint()
+  }
+
+  async pressTarget(id) {
+    const index = this.targets.findIndex((item) => item.id === id)
+    if (index < 0) return
+    await this.select(index, true)
+  }
+
+  snapshot() {
+    return {
+      brightness: this.config.brightness ?? 80,
+      targets: this.targets,
+      keys: this.keys,
+      selectedId: this.current().id,
+      masterMuted: this.muted,
+      appMuted: [...this.appMuted],
+      listening: this.listening,
+    }
+  }
+
+  applyConfig(next) {
+    const selectedId = this.current().id
+    this.config = next
+    this.targets = next.targets ?? []
+    this.keys = next.keys ?? defaultKeys(this.targets)
+    const index = this.targets.findIndex((item) => item.id === selectedId)
+    this.selected = index >= 0 ? index : 0
+    saveConfig({
+      brightness: this.config.brightness ?? 80,
+      targets: this.targets,
+      keys: this.keys,
+    })
   }
 
   nudge(step) {
@@ -297,18 +343,23 @@ class Desk {
       return
     }
     if (event.action !== 'press') return
+    console.log(`D200 press ${event.index}`)
     const slot = slotFromIndex(event.index)
     if (!slot) return
-    const index = event.index
-    if (index < this.targets.length) {
-      await this.select(index, true)
+    if (slot.col === 3 && slot.row === 2) {
+      await this.toggleAppMute()
       return
     }
-    if (index === 8) await this.toggleAppMute()
-    if (index === 9) await this.copyClipboard()
-    if (index === 10) await this.setMuted(!this.muted)
-    if (index === 11 && this.current().app) await openApp(this.current().app)
-    if (index === 12) await this.pasteClipboard()
+    const parsed = parseKey(this.keys[event.index])
+    if (parsed.type === 'target') {
+      await this.pressTarget(parsed.id)
+      return
+    }
+    if (parsed.action === 'appMute') await this.toggleAppMute()
+    if (parsed.action === 'copy') await this.copyClipboard()
+    if (parsed.action === 'masterMute') await this.setMuted(!this.muted)
+    if (parsed.action === 'focus' && this.current().app) await openApp(this.current().app)
+    if (parsed.action === 'paste') await this.pasteClipboard()
   }
 
   async copyClipboard() {
@@ -342,7 +393,11 @@ class Desk {
       this.applyLight(true)
     }
     if (this.listening) {
-      console.log(`TALK already -> ${target.label} (${target.app || 'front'})`)
+      await sendChords(target.voice ?? [])
+      this.listening = false
+      this.applyLight(!this.muted)
+      console.log(`STOP -> ${target.label} (${target.app || 'front'})`)
+      await this.paint()
       return
     }
     await sendChords(target.voice ?? [])
@@ -422,6 +477,7 @@ class Desk {
         if (!this.d200) return
         try {
           writeD200(this.d200, buildSimplePacket(Command.SET_BRIGHTNESS, encodeBrightness(this.config.brightness ?? 80)))
+          this.holdWideImage()
         } catch (err) {
           console.error('D200 keepalive', err)
           try {
@@ -517,10 +573,112 @@ function startAppMute() {
   spawn('open', ['-a', app], { stdio: 'ignore', detached: true }).unref()
 }
 
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8')
+      if (!raw) return resolve({})
+      try {
+        resolve(JSON.parse(raw))
+      } catch (err) {
+        reject(err)
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function sendJson(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify(body))
+}
+
+function sendFile(res, path, type) {
+  if (!existsSync(path)) {
+    res.writeHead(404)
+    res.end('missing')
+    return
+  }
+  res.writeHead(200, { 'content-type': type })
+  res.end(readFileSync(path))
+}
+
+function startSettingsServer(desk) {
+  const server = createHttpServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://127.0.0.1:${SETTINGS_PORT}`)
+      if (req.method === 'GET' && url.pathname === '/') {
+        sendFile(res, join(ROOT, 'ui/index.html'), 'text/html; charset=utf-8')
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/icon.jpg') {
+        sendFile(res, join(ROOT, 'icons/app-icon.jpg'), 'image/jpeg')
+        return
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/icons/')) {
+        sendFile(res, join(ROOT, url.pathname.slice(1)), 'image/png')
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/state') {
+        sendJson(res, 200, desk.snapshot())
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/mute') {
+        const body = await readBody(req)
+        const target = desk.targetById(body.id)
+        if (!target) return sendJson(res, 404, { error: 'unknown app' })
+        await desk.setAppMute(target, Boolean(body.muted))
+        sendJson(res, 200, desk.snapshot())
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/master') {
+        const body = await readBody(req)
+        await desk.setMuted(Boolean(body.muted))
+        sendJson(res, 200, desk.snapshot())
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/config') {
+        const body = await readBody(req)
+        const keys = Array.isArray(body.keys) ? body.keys : desk.keys
+        const targets = targetsFromKeys(keys, body.targets ?? desk.targets)
+        desk.applyConfig({
+          brightness: body.brightness ?? desk.config.brightness ?? 80,
+          targets,
+          keys,
+        })
+        await desk.paint()
+        sendJson(res, 200, desk.snapshot())
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/reset') {
+        const defaults = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8'))
+        desk.applyConfig({
+          brightness: defaults.brightness ?? 80,
+          targets: defaults.targets,
+          keys: defaultKeys(defaults.targets),
+        })
+        await desk.paint()
+        sendJson(res, 200, desk.snapshot())
+        return
+      }
+      res.writeHead(404)
+      res.end('not found')
+    } catch (err) {
+      sendJson(res, 500, { error: err.message })
+    }
+  })
+  server.listen(SETTINGS_PORT, '127.0.0.1', () => {
+    console.log(`settings http://127.0.0.1:${SETTINGS_PORT}`)
+  })
+}
+
 startAppMute()
 const desk = new Desk(loadConfig())
 desk.startD200()
 desk.startAu05()
+startSettingsServer(desk)
 const deskSock = join(homedir(), 'Library/Application Support/UlanziMicPad/desk.sock')
 try {
   unlinkSync(deskSock)

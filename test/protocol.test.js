@@ -15,9 +15,11 @@ import {
   Command,
   buildChunkedPackets,
   buildSimplePacket,
+  encodeSmallWindow,
   isPayloadSafe,
   parseIncoming,
 } from '../src/d200-protocol.js'
+import { defaultKeys, normalizeConfig, parseKey, targetsFromKeys } from '../src/config.js'
 import { decodePng, renderKey } from '../src/png.js'
 import { loadIcon } from '../src/icons.js'
 import { buildButtonZip } from '../src/zip.js'
@@ -66,6 +68,10 @@ test('D200 brightness packet header', () => {
   assert.equal(packet.readUInt32LE(4), 2)
 })
 
+test('D200 small window background payload', () => {
+  assert.equal(encodeSmallWindow({ mode: 2 }).toString(), '2|0|0|00:00:00|0|24H|')
+})
+
 test('D200 button press parse', () => {
   const packet = Buffer.alloc(1024)
   packet[0] = 0x7c
@@ -95,4 +101,25 @@ test('D200 zip is chunk-safe and png renders', async () => {
   const packets = buildChunkedPackets(Command.SET_BUTTONS, zip)
   assert.equal(packets[0].length, 1024)
   assert.ok(packets.length >= 1)
+})
+
+test('legacy config keeps default apps and builds a 13-key layout', () => {
+  const defaults = {
+    brightness: 80,
+    targets: [
+      { id: 'cursor', label: 'CURSOR', app: 'Cursor', logo: 'cursor' },
+      { id: 'chatgpt', label: 'CHATGPT', app: 'ChatGPT', logo: 'chatgpt' },
+    ],
+  }
+  const config = normalizeConfig(defaults, {
+    targets: [{ id: 'cursor', app: 'Cursor' }],
+  })
+  assert.equal(config.targets[0].app, 'Cursor')
+  assert.equal(config.targets[1].id, 'chatgpt')
+  assert.equal(config.keys.length, 13)
+  assert.equal(parseKey(config.keys[0]).id, 'cursor')
+  const swapped = [...config.keys]
+  ;[swapped[0], swapped[1]] = [swapped[1], swapped[0]]
+  assert.equal(targetsFromKeys(swapped, config.targets)[0].id, 'chatgpt')
+  assert.deepEqual(defaultKeys(config.targets).slice(0, 2), ['target:cursor', 'target:chatgpt'])
 })

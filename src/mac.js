@@ -52,7 +52,7 @@ async function sendSock(path, payload) {
     sock.on('end', () => {
       clearTimeout(timer)
       const line = reply.trim()
-      if (line.startsWith('OK')) resolve(line)
+      if (line.startsWith('OK') || line.startsWith('PENDING')) resolve(line)
       else reject(new Error(line || `${path} failed`))
     })
     sock.on('error', (err) => {
@@ -80,6 +80,9 @@ export async function setAppSpeakerMuted(bundleId, muted) {
   }
   const line = await sendSock(appMuteSocket(), `${muted ? 'MUTE' : 'UNMUTE'} ${bundleId}\n`)
   console.log(`SPEAKER ${muted ? 'MUTE' : 'LIVE'} ${bundleId} ${line}`)
+  if (!line.startsWith('OK') && !line.startsWith('PENDING')) {
+    throw new Error(line || 'speaker mute failed')
+  }
 }
 
 export async function sendKey(key, modifiers = []) {

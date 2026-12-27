@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ulanzi Mic Pad</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #101114;
+      color: #f2f2f2;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 22px;
+      border-bottom: 1px solid #2a2d34;
+    }
+    header img { width: 44px; height: 44px; border-radius: 10px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 2px 0 0; color: #9aa0aa; }
+    main { display: grid; grid-template-columns: 1.2fr .8fr; gap: 18px; padding: 18px 22px 28px; }
+    section {
+      background: #181a1f;
+      border: 1px solid #2a2d34;
+      border-radius: 16px;
+      padding: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 15px; color: #c9ced6; }
+    .deck {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+    }
+    .key {
+      min-height: 92px;
+      border-radius: 14px;
+      border: 1px solid #343844;
+      background: #22252c;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 8px;
+      cursor: grab;
+      user-select: none;
+    }
+    .key.wide { grid-column: span 2; background: #163226; }
+    .key.muted { background: #4a1616; }
+    .key.active { outline: 2px solid #2fbf71; }
+    .key.drag { opacity: .45; }
+    .key small { color: #b7bec8; }
+    .key img { width: 36px; height: 36px; border-radius: 8px; margin-bottom: 4px; pointer-events: none; }
+    .key.wide img { width: 42px; height: 42px; }
+    .apps { display: flex; flex-direction: column; gap: 8px; }
+    .app {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px;
+      border-radius: 12px;
+      background: #22252c;
+    }
+    .app img { width: 28px; height: 28px; border-radius: 7px; }
+    .app .name { flex: 1; }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: #2d6cdf;
+      color: white;
+      cursor: pointer;
+    }
+    button.mute { background: #8d2424; }
+    button.live { background: #1f7a4d; }
+    button.ghost { background: #2c313b; }
+    .row { display: flex; gap: 8px; margin-top: 12px; }
+    .status { color: #9aa0aa; min-height: 20px; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/icon.jpg" alt="Ulanzi Mic Pad" />
+    <div>
+      <h1>Ulanzi Mic Pad</h1>
+      <p>Drag keys to rearrange. Mute or unmute each app.</p>
+    </div>
+  </header>
+  <main>
+    <section>
+      <h2>Deck buttons</h2>
+      <div class="deck" id="deck"></div>
+      <div class="row">
+        <button id="save">Save layout</button>
+        <button class="ghost" id="reset">Reset layout</button>
+      </div>
+      <p class="status" id="status"></p>
+    </section>
+    <section>
+      <h2>App mute</h2>
+      <div class="apps" id="apps"></div>
+      <div class="row">
+        <button class="mute" id="master">Master mute</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const ACTIONS = {
+      appMute: { title: 'APP MUTE', sub: 'selected' },
+      copy: { title: 'COPY', sub: 'CMD C' },
+      masterMute: { title: 'MASTER', sub: 'mute' },
+      focus: { title: 'FOCUS', sub: 'app' },
+      paste: { title: 'PASTE', sub: 'CMD V' },
+    }
+    let state = null
+    let dragFrom = null
+    let holding = false
+    let lastState = ''
+
+    async function api(path, body) {
+      const res = await fetch(path, body ? {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      } : {})
+      if (!res.ok) throw new Error(await res.text())
+      return res.json()
+    }
+
+    function targetById(id) {
+      return state.targets.find((item) => item.id === id)
+    }
+
+    function keyView(token) {
+      if (!token || token === 'empty') return { title: '', sub: '', muted: false }
+      if (token.startsWith('target:')) {
+        const item = targetById(token.slice(7))
+        if (!item) return { title: 'APP', sub: '', muted: false }
+        const muted = state.appMuted.includes(item.id)
+        const active = state.selectedId === item.id
+        return {
+          title: muted ? 'MUTED' : item.label,
+          sub: item.app,
+          muted,
+          active,
+          logo: item.logo,
+        }
+      }
+      const action = ACTIONS[token.slice(7)] || { title: token, sub: '' }
+      if (token === 'action:masterMute') {
+        return { title: state.masterMuted ? 'MUTED' : 'MASTER', sub: 'all', muted: state.masterMuted }
+      }
+      return action
+    }
+
+    function render() {
+      const deck = document.getElementById('deck')
+      deck.innerHTML = ''
+      state.keys.forEach((token, index) => {
+        const view = keyView(token)
+        const el = document.createElement('div')
+        el.className = 'key' + (view.muted ? ' muted' : '') + (view.active ? ' active' : '')
+        el.draggable = true
+        el.dataset.index = index
+        const logo = view.logo ? `<img src="/icons/${view.logo}.png" alt="" />` : ''
+        el.innerHTML = `${logo}<strong>${view.title}</strong><small>${view.sub || ''}</small>`
+        el.addEventListener('dragstart', () => { dragFrom = index; el.classList.add('drag') })
+        el.addEventListener('dragend', () => el.classList.remove('drag'))
+        el.addEventListener('dragover', (ev) => ev.preventDefault())
+        el.addEventListener('drop', (ev) => {
+          ev.preventDefault()
+          if (dragFrom === null || dragFrom === index) return
+          const next = state.keys.slice()
+          const tmp = next[dragFrom]
+          next[dragFrom] = next[index]
+          next[index] = tmp
+          state.keys = next
+          render()
+        })
+        deck.appendChild(el)
+      })
+      const wide = document.createElement('div')
+      const selected = targetById(state.selectedId)
+      const selectedMuted = selected && state.appMuted.includes(selected.id)
+      wide.className = 'key wide' + (selectedMuted ? ' muted' : '')
+      const wideLogo = selected?.logo ? `<img src="/icons/${selected.logo}.png" alt="" />` : ''
+      wide.innerHTML = `${wideLogo}<strong>${selectedMuted ? 'UNMUTE' : 'MUTE'}</strong><small>${selected?.label || ''}</small>`
+      wide.style.cursor = 'pointer'
+      wide.onclick = async () => {
+        if (!selected) return
+        try {
+          state = await api('/api/mute', { id: selected.id, muted: !selectedMuted })
+          lastState = JSON.stringify(state)
+          render()
+        } catch (err) {
+          document.getElementById('status').textContent = err.message
+        }
+      }
+      deck.appendChild(wide)
+
+      const apps = document.getElementById('apps')
+      apps.innerHTML = ''
+      state.targets.forEach((item) => {
+        const muted = state.appMuted.includes(item.id)
+        const row = document.createElement('div')
+        row.className = 'app'
+        row.innerHTML = `
+          <img src="/icons/${item.logo}.png" alt="" />
+          <div class="name"><strong>${item.label}</strong><br><small>${item.app}</small></div>
+        `
+        const btn = document.createElement('button')
+        btn.className = muted ? 'live' : 'mute'
+        btn.textContent = muted ? 'Unmute' : 'Mute'
+        btn.onclick = async () => {
+          try {
+            state = await api('/api/mute', { id: item.id, muted: !muted })
+            lastState = JSON.stringify(state)
+            render()
+          } catch (err) {
+            document.getElementById('status').textContent = err.message
+          }
+        }
+        row.appendChild(btn)
+        apps.appendChild(row)
+      })
+      document.getElementById('master').textContent = state.masterMuted ? 'Master unmute' : 'Master mute'
+    }
+
+    async function refresh() {
+      if (holding || dragFrom !== null) return
+      const next = await api('/api/state')
+      const raw = JSON.stringify(next)
+      if (state && raw === lastState) return
+      lastState = raw
+      state = next
+      render()
+    }
+
+    document.getElementById('save').onclick = async () => {
+      state = await api('/api/config', { keys: state.keys })
+      lastState = JSON.stringify(state)
+      document.getElementById('status').textContent = 'Layout saved'
+      render()
+    }
+    document.getElementById('reset').onclick = async () => {
+      state = await api('/api/reset', {})
+      lastState = JSON.stringify(state)
+      document.getElementById('status').textContent = 'Layout reset'
+      render()
+    }
+    document.getElementById('master').onclick = async () => {
+      try {
+        state = await api('/api/master', { muted: !state.masterMuted })
+        lastState = JSON.stringify(state)
+        render()
+      } catch (err) {
+        document.getElementById('status').textContent = err.message
+      }
+    }
+    document.addEventListener('pointerdown', () => { holding = true })
+    document.addEventListener('pointerup', () => { setTimeout(() => { holding = false }, 250) })
+    document.addEventListener('pointercancel', () => { holding = false })
+    refresh().catch((err) => {
+      document.getElementById('status').textContent = err.message
+    })
+    setInterval(() => refresh().catch(() => {}), 2000)
+  </script>
+</body>
+</html>

@@ -14,7 +14,14 @@ mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" "$SUPPORT"
 rsync -a --delete \
   --exclude .git \
   --exclude .DS_Store \
+  --exclude node-path \
+  --exclude '*.sock' \
   "$ROOT/" "$SUPPORT/"
+
+if [[ ! -f "$SUPPORT/.pnp.cjs" ]]; then
+  echo "runtime copy is missing Yarn files. Run yarn in the repo first."
+  exit 1
+fi
 
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

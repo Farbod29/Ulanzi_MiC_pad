@@ -2,8 +2,33 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-let nodePath = "/Users/farbodaprin/.nvm/versions/node/v22.22.3/bin/node"
 let sockPath = NSHomeDirectory() + "/Library/Application Support/UlanziMicPad/nodemic.sock"
+
+func isExecutable(_ path: String) -> Bool {
+  FileManager.default.isExecutableFile(atPath: path)
+}
+
+func resolveNode() -> String {
+  let env = ProcessInfo.processInfo.environment
+  if let node = env["NODE_BIN"], isExecutable(node) { return node }
+  let pathFile = NSHomeDirectory() + "/Library/Application Support/UlanziMicPad/node-path"
+  if let raw = try? String(contentsOfFile: pathFile, encoding: .utf8) {
+    let node = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isExecutable(node) { return node }
+  }
+  let path = env["PATH"] ?? "/usr/bin:/bin"
+  for dir in path.split(separator: ":") {
+    let candidate = "\(dir)/node"
+    if isExecutable(candidate) { return candidate }
+  }
+  for candidate in ["/opt/homebrew/bin/node", "/usr/local/bin/node"] where isExecutable(candidate) {
+    return candidate
+  }
+  fputs("NodeMic cannot find node. Run ./install.sh\n", stderr)
+  exit(1)
+}
+
+let nodePath = resolveNode()
 
 func modifierKey(_ name: String) -> (CGKeyCode, CGEventFlags)? {
   switch name {

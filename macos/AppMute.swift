@@ -7,9 +7,12 @@ let sockPath = NSHomeDirectory() + "/Library/Application Support/UlanziMicPad/ap
 struct MuteSession {
   var tapID: AudioObjectID
   var aggregateID: AudioObjectID
+  var processes: [AudioObjectID]
 }
 
 var sessions: [String: MuteSession] = [:]
+var wanted: Set<String> = []
+let muteLock = NSLock()
 
 func address(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
   AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
@@ -68,8 +71,12 @@ func matchingProcesses(_ bundle: String) -> [AudioObjectID] {
   processObjects().filter { id in
     let procBundle = processBundle(id)
     if procBundle == bundle || procBundle.hasPrefix(bundle + ".") { return true }
-    return belongs(processPID(id), bundle: bundle)
-  }
+    let pid = processPID(id)
+    if let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == bundle {
+      return true
+    }
+    return belongs(pid, bundle: bundle)
+  }.sorted()
 }
 
 func defaultOutputUID() -> String {
@@ -89,7 +96,7 @@ func defaultOutputUID() -> String {
   return uid.takeUnretainedValue() as String
 }
 
-func unmute(_ bundle: String) {
+func teardown(_ bundle: String) {
   guard let session = sessions.removeValue(forKey: bundle) else { return }
   if session.aggregateID != kAudioObjectUnknown {
     AudioHardwareDestroyAggregateDevice(session.aggregateID)
@@ -99,10 +106,16 @@ func unmute(_ bundle: String) {
   }
 }
 
-func mute(_ bundle: String) -> String {
-  unmute(bundle)
+func applyMute(_ bundle: String) -> String {
   let processes = matchingProcesses(bundle)
-  if processes.isEmpty { return "ERR no audio process" }
+  if processes.isEmpty {
+    teardown(bundle)
+    return "OK pending"
+  }
+  if let session = sessions[bundle], session.processes == processes {
+    return "OK muted \(processes.count)"
+  }
+  teardown(bundle)
   let description = CATapDescription(stereoMixdownOfProcesses: processes)
   description.name = "UlanziMute \(bundle)"
   description.isPrivate = true
@@ -116,7 +129,7 @@ func mute(_ bundle: String) -> String {
     kAudioAggregateDeviceUIDKey: "com.ulanzi.appmute.\(UUID().uuidString)",
     kAudioAggregateDeviceIsPrivateKey: true,
     kAudioAggregateDeviceIsStackedKey: false,
-    kAudioAggregateDeviceTapAutoStartKey: false,
+    kAudioAggregateDeviceTapAutoStartKey: true,
     kAudioAggregateDeviceTapListKey: [[
       kAudioSubTapUIDKey: description.uuid.uuidString,
       kAudioSubTapDriftCompensationKey: true,
@@ -132,19 +145,33 @@ func mute(_ bundle: String) -> String {
     AudioHardwareDestroyProcessTap(tapID)
     return "ERR aggregate \(aggStatus)"
   }
-  sessions[bundle] = MuteSession(tapID: tapID, aggregateID: aggregateID)
+  sessions[bundle] = MuteSession(tapID: tapID, aggregateID: aggregateID, processes: processes)
   return "OK muted \(processes.count)"
 }
 
 func handleLine(_ line: String) -> String {
   let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
   guard parts.count >= 2 else { return "ERR bad command" }
-  if parts[0] == "MUTE" { return mute(parts[1]) }
+  muteLock.lock()
+  defer { muteLock.unlock() }
+  if parts[0] == "MUTE" {
+    wanted.insert(parts[1])
+    return applyMute(parts[1])
+  }
   if parts[0] == "UNMUTE" {
-    unmute(parts[1])
+    wanted.remove(parts[1])
+    teardown(parts[1])
     return "OK unmuted"
   }
   return "ERR bad command"
+}
+
+func refreshWanted() {
+  muteLock.lock()
+  defer { muteLock.unlock() }
+  for bundle in wanted {
+    _ = applyMute(bundle)
+  }
 }
 
 func startServer() {
@@ -186,4 +213,7 @@ func startServer() {
 }
 
 startServer()
+Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+  refreshWanted()
+}
 RunLoop.main.run()

@@ -19,29 +19,43 @@ Quit Ulanzi Studio before starting. The two apps cannot own the same USB device.
 
 ### Run on Mac
 
-Needs Node 20+ and Yarn.
+Needs Node 20+, Yarn, and Xcode Command Line Tools (`xcode-select --install`).
+
+Clone and activate in one shot:
 
 ```bash
 git clone https://github.com/Farbod29/Ulanzi_MiC_pad.git
 cd Ulanzi_MiC_pad
-yarn
-yarn devices
-yarn start
+./install.sh
 ```
 
-First launch asks for **Input Monitoring** and **Accessibility**. If the deck paints but keys do nothing, enable the `node` binary in both lists.
+`./install.sh` installs dependencies, builds `NodeMic.app` and `AppMute.app` into `~/Applications`, copies the runtime to `~/Library/Application Support/UlanziMicPad`, starts the driver, and turns on login auto-run.
+
+Activate permissions once:
+
+1. **Accessibility**: turn on `NodeMic`
+2. **Input Monitoring**: turn on `NodeMic`
+3. First `APP MUTE` may ask for **System Audio Recording**: allow `AppMute`
+
+If the deck paints but keys do nothing, those three toggles are the usual cause. Login startup does not inherit Terminal permissions. After a rebuild, remove `NodeMic` from Accessibility and add `~/Applications/NodeMic.app` again.
 
 Config file: `~/.ulanzi-desk.json`. The `app` value must match the macOS app name, for example `Cursor` or `Google Chrome`.
 
 ### Mac startup
 
+`./install.sh` already enables login auto-run. To reinstall or update after a `git pull`:
+
 ```bash
-yarn startup
+./install.sh
+```
+
+Same thing:
+
+```bash
+yarn setup
 ```
 
 This copies the runtime to `~/Library/Application Support/UlanziMicPad`, installs a LaunchAgent, and starts the driver at login. The copy is required because macOS blocks LaunchAgents from reading Desktop, Documents, and Downloads. Log: `~/Library/Logs/ulanzi-desk.log`.
-
-If the deck starts at login but keys do nothing, add the `node` binary to Accessibility. A login agent does not inherit Terminal's permission.
 
 Turn startup off:
 
@@ -72,16 +86,18 @@ App launching, dictation shortcuts, and mic volume control currently use macOS A
 
 D200:
 
-- Target keys open that app and make it the mic target
-- `LIVE` / `MUTED` toggles mute
+- Target keys open that app. Pressing the same app again only brings it forward
+- The wide display is MUTE / UNMUTE for the selected app
+- `MASTER` mutes or unmutes the mic for every app
 - `APP MUTE` mutes the selected app mic path and its speaker
 - `COPY` sends Cmd+C
 - `FOCUS` brings the current target forward
 - `PASTE` sends Cmd+V
+- Open `Ulanzi Mic Pad.app` to drag keys into a new order and mute or unmute each app
 
 AU05:
 
-- Mic starts dictation in the frontmost app
+- Mic starts dictation in the frontmost app. Press again to stop
 - Middle check key stops dictation if needed, then sends with Enter
 - X cancels dictation so you can record again
 - Knob left/right cycles targets and wraps from the last app back to the first
@@ -89,6 +105,7 @@ AU05:
 Default dictation shortcuts:
 
 - Cursor: `Cmd+Shift+Space`
+- Claude: `Cmd+D`
 - ChatGPT: `Cmd+Shift+D`
 - Antigravity: `Ctrl+M`
 
@@ -113,29 +130,43 @@ yarn test
 
 ### اجرا روی مک
 
-Node 20 به بالا و Yarn لازم است.
+Node 20 به بالا، Yarn و Xcode Command Line Tools لازم است (`xcode-select --install`).
+
+کلون و فعال‌سازی با یک دستور:
 
 ```bash
 git clone https://github.com/Farbod29/Ulanzi_MiC_pad.git
 cd Ulanzi_MiC_pad
-yarn
-yarn devices
-yarn start
+./install.sh
 ```
 
-بار اول macOS برای **Input Monitoring** و **Accessibility** اجازه می‌خواهد. اگر صفحه دک روشن شد ولی کلیدها کار نکرد، همان `node` را در هر دو لیست روشن کن.
+`./install.sh` وابستگی‌ها را نصب می‌کند، `NodeMic.app` و `AppMute.app` را در `~/Applications` می‌سازد، برنامه را در `~/Library/Application Support/UlanziMicPad` کپی می‌کند، درایور را اجرا می‌کند و استارتاپ لاگین را روشن می‌کند.
+
+یک بار این اجازه‌ها را بده:
+
+1. **Accessibility**: `NodeMic` را روشن کن
+2. **Input Monitoring**: `NodeMic` را روشن کن
+3. اولین `APP MUTE` ممکن است **System Audio Recording** بخواهد: `AppMute` را اجازه بده
+
+اگر صفحه دک روشن شد ولی کلیدها کار نکرد، معمولاً همین سه تا خاموش‌اند. استارتاپ لاگین اجازه Terminal را به ارث نمی‌برد. بعد از rebuild، `NodeMic` را از Accessibility حذف کن و دوباره `~/Applications/NodeMic.app` را اضافه کن.
 
 فایل تنظیمات: `~/.ulanzi-desk.json`. مقدار `app` باید همان اسم اپ در مک باشد، مثلاً `Cursor` یا `Google Chrome`.
 
 ### استارتاپ مک
 
+`./install.sh` استارتاپ لاگین را هم روشن می‌کند. بعد از `git pull` دوباره همین را بزن:
+
 ```bash
-yarn startup
+./install.sh
+```
+
+یا:
+
+```bash
+yarn setup
 ```
 
 این دستور برنامه را در `~/Library/Application Support/UlanziMicPad` کپی می‌کند، LaunchAgent می‌سازد و موقع لاگین بالا می‌آورد. کپی لازم است چون macOS به LaunchAgent اجازه خواندن Desktop و Documents و Downloads را نمی‌دهد. لاگ: `~/Library/Logs/ulanzi-desk.log`.
-
-اگر بعد از لاگین دک روشن شد ولی کلیدها کار نکرد، `node` را در Accessibility اضافه کن. ایجنت لاگین اجازه Terminal را به ارث نمی‌برد.
 
 خاموش کردن استارتاپ:
 
@@ -166,16 +197,18 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-startup-windows.ps1
 
 D200:
 
-- کلید هدف، همان اپ را باز می‌کند و مقصد میکروفون می‌گذارد
-- `LIVE` / `MUTED` میوت را عوض می‌کند
+- کلید هدف همان اپ را باز می‌کند. زدن دوباره فقط همان اپ را جلو می‌آورد
+- نمایشگر عریض MUTE / UNMUTE اپ انتخاب‌شده است
+- `MASTER` میکروفون همه اپ‌ها را میوت یا آن‌میوت می‌کند
 - `APP MUTE` میکروفون و اسپیکر اپ انتخاب‌شده را میوت می‌کند
 - `COPY` همان Cmd+C را می‌فرستد
 - `FOCUS` اپ فعلی را جلو می‌آورد
 - `PASTE` همان Cmd+V را می‌فرستد
+- `Ulanzi Mic Pad.app` را باز کن تا دکمه‌ها را بکشی و هر اپ را جدا میوت یا آن‌میوت کنی
 
 AU05:
 
-- میکروفون دیکته اپ جلویی را شروع می‌کند
+- میکروفون دیکته اپ جلویی را شروع می‌کند. دوباره بزنی ضبط قطع می‌شود
 - دکمه وسط، اگر ضبط روشن باشد اول قطع می‌کند، بعد با Enter می‌فرستد
 - ضربدر دیکته را کنسل می‌کند تا از اول ضبط کنی
 - ولوم چپ و راست هدف‌ها را حلقه‌ای عوض می‌کند و از آخر به اول برمی‌گردد
@@ -183,6 +216,7 @@ AU05:
 شورتکات پیش‌فرض دیکته:
 
 - Cursor: `Cmd+Shift+Space`
+- Claude: `Cmd+D`
 - ChatGPT: `Cmd+Shift+D`
 - Antigravity: `Ctrl+M`
 

@@ -9,12 +9,16 @@
     "test": "node --test test/*.test.js",
     "devices": "node src/index.js --devices",
     "boot": "zsh scripts/boot.sh",
-    "startup": "zsh scripts/install-startup-mac.sh",
-    "startup:off": "zsh scripts/uninstall-startup-mac.sh"
+    "setup": "zsh scripts/setup-mac.sh",
+    "startup": "zsh scripts/setup-mac.sh",
+    "startup:off": "zsh scripts/uninstall-startup-mac.sh",
+    "build:mac": "zsh scripts/build-mac-apps.sh",
+    "settings": "open -a \"Ulanzi Mic Pad\""
   },
   "engines": {
     "node": ">=20"
   },
+  "packageManager": "yarn@4.6.0",
   "dependencies": {
     "jszip": "^3.10.1",
     "node-hid": "^3.1.2"
