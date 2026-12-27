@@ -102,6 +102,6 @@ export function encodeBrightness(percent) {
   return Buffer.from(String(clamped), 'utf8')
 }
 
-export function encodeSmallWindow({ mode = 2, time = '00:00:00', cpu = 0, mem = 0, gpu = 0, label = '' } = {}) {
+export function encodeSmallWindow({ mode = 1, time = '00:00:00', cpu = 0, mem = 0, gpu = 0, label = '' } = {}) {
   return Buffer.from(`${mode}|${cpu}|${mem}|${time}|${gpu}|24H|${label}`, 'utf8')
 }

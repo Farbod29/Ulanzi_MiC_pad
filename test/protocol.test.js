@@ -68,8 +68,8 @@ test('D200 brightness packet header', () => {
   assert.equal(packet.readUInt32LE(4), 2)
 })
 
-test('D200 small window background payload', () => {
-  assert.equal(encodeSmallWindow({ mode: 2 }).toString(), '2|0|0|00:00:00|0|24H|')
+test('D200 small window clock payload', () => {
+  assert.equal(encodeSmallWindow({ mode: 1, time: '20:03:00' }).toString(), '1|0|0|20:03:00|0|24H|')
 })
 
 test('D200 button press parse', () => {
@@ -116,6 +116,7 @@ test('legacy config keeps default apps and builds a 13-key layout', () => {
   })
   assert.equal(config.targets[0].app, 'Cursor')
   assert.equal(config.targets[1].id, 'chatgpt')
+  assert.equal(config.sounds, true)
   assert.equal(config.keys.length, 13)
   assert.equal(parseKey(config.keys[0]).id, 'cursor')
   const swapped = [...config.keys]

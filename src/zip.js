@@ -41,14 +41,11 @@ export async function buildButtonZip(buttons, backgroundPng) {
     }
     manifest[key] = { State: 0, ViewParam: [view] }
   }
-  const wide = manifest['3_2'] ?? { State: 0, ViewParam: [{ Font: FONT, Text: '' }] }
-  wide.SmallViewMode = 2
-  if (backgroundPng) {
-    const id = randomUUID()
-    icons.set(id, backgroundPng)
-    wide.ViewParam = [{ Font: FONT, Icon: `Images/${id}.png`, Text: '' }]
+  if (!manifest['3_2']) {
+    manifest['3_2'] = { State: 0, SmallViewMode: 0, ViewParam: [{ Font: FONT, Text: '' }] }
+  } else {
+    manifest['3_2'].SmallViewMode = 0
   }
-  manifest['3_2'] = wide
 
   let payload = await compress(manifest, icons, '')
   for (let retries = 1; !isPayloadSafe(payload); retries++) {

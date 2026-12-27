@@ -1,27 +1,57 @@
 # Ulanzi Mic Pad
 
-Open-source driver for the **Ulanzi D200** deck and **Ulanzi AU05** mic pad. Ulanzi Studio is not required.
+Open-source, safe Mac control for the **Ulanzi D200** desk deck and **Ulanzi AU05** mic pad. This is a Europe-friendly USB hardware project: local drivers, no Ulanzi Studio, no cloud account, and no hidden telemetry. Plug in the desk, run the installer, and the keys, microphone, and per-app mute stay on your machine.
 
-درایور متن‌باز برای دک **Ulanzi D200** و میکروفون **Ulanzi AU05**. به Ulanzi Studio نیاز نیست.
+`#OpenSource` `#SafeSoftware` `#Ulanzi` `#USB` `#OpenSourceSafe` `#Europe`
 
 Repo: [https://github.com/Farbod29/Ulanzi_MiC_pad](https://github.com/Farbod29/Ulanzi_MiC_pad)
 
-## English
+<!-- Add your screenshot here -->
+<!-- Example: ![Ulanzi D200 and AU05 on the desk](docs/images/desk.jpg) -->
 
-### Hardware
+<!-- Add your demo video here -->
+<!-- Example: [Watch the demo](docs/videos/demo.mp4) -->
+
+## Why this exists
+
+Ulanzi Studio is not required. The driver talks to the D200 and AU05 over USB HID, paints the LCD keys, and maps the desk controls to everyday Mac actions: open an app, dictate, copy, paste, and mute one app without silencing the rest of the system.
+
+The project is MIT licensed and meant to be inspectable. USB IDs, permission prompts, and helper apps are documented below so you can see exactly what runs on your Mac.
+
+## Hardware
 
 | Device | Role | USB |
 | --- | --- | --- |
 | D200 | 13 LCD keys + wide display | `2207:0019` |
-| AU05 | mic, 3 keys, knob | dongle `FFF1:00DD` |
+| AU05 | microphone, 3 keys, knob | dongle `FFF1:00DD` |
 
 Quit Ulanzi Studio before starting. The two apps cannot own the same USB device.
 
-### Run on Mac
+<!-- Add your hardware photo here -->
+<!-- Example: ![D200 LCD keys](docs/images/d200.jpg) -->
+
+<!-- Add your AU05 photo here -->
+<!-- Example: ![AU05 mic pad](docs/images/au05.jpg) -->
+
+## Features
+
+- Mac driver for the Ulanzi D200 and AU05
+- LCD app keys with logos; pressing a key opens that app, pressing it again brings it forward
+- Wide D200 button mutes or unmutes the **selected app only**: its speaker goes quiet, the rest of the Mac stays audible
+- `APP MUTE` does the same selected-app mute
+- `MASTER` mutes or unmutes the microphone for every app
+- AU05 mic key starts and stops dictation in the frontmost app
+- AU05 check key sends with Enter; X cancels dictation
+- AU05 knob cycles targets and wraps from last to first
+- `COPY` / `PASTE` send Cmd+C and Cmd+V
+- `FOCUS` opens the selected app and speaks its name
+- Optional short sounds for mic start, stop, confirm, and cancel
+- Settings app at `Ulanzi Mic Pad.app` for layout, per-app mute, master mute, and sounds
+- Login auto-run on Mac
+
+## Run on Mac
 
 Needs Node 20+, Yarn, and Xcode Command Line Tools (`xcode-select --install`).
-
-Clone and activate in one shot:
 
 ```bash
 git clone https://github.com/Farbod29/Ulanzi_MiC_pad.git
@@ -29,7 +59,7 @@ cd Ulanzi_MiC_pad
 ./install.sh
 ```
 
-`./install.sh` installs dependencies, builds `NodeMic.app` and `AppMute.app` into `~/Applications`, copies the runtime to `~/Library/Application Support/UlanziMicPad`, starts the driver, and turns on login auto-run.
+`./install.sh` installs dependencies, builds `NodeMic.app`, `AppMute.app`, and `Ulanzi Mic Pad.app` into `~/Applications`, copies the runtime to `~/Library/Application Support/UlanziMicPad`, starts the driver, and turns on login auto-run.
 
 Activate permissions once:
 
@@ -41,7 +71,12 @@ If the deck paints but keys do nothing, those three toggles are the usual cause.
 
 Config file: `~/.ulanzi-desk.json`. The `app` value must match the macOS app name, for example `Cursor` or `Google Chrome`.
 
-### Mac startup
+Settings UI: [http://127.0.0.1:17321](http://127.0.0.1:17321)
+
+<!-- Add your settings screenshot here -->
+<!-- Example: ![Ulanzi Mic Pad settings](docs/images/settings.png) -->
+
+## Mac startup
 
 `./install.sh` already enables login auto-run. To reinstall or update after a `git pull`:
 
@@ -63,14 +98,14 @@ Turn startup off:
 yarn startup:off
 ```
 
-The two boot commands, if you want to call them yourself:
+Manual start, if you want to call the scripts yourself:
 
 ```bash
 ./scripts/start-desk.sh
 ./scripts/ready-mic.sh
 ```
 
-### Windows startup
+## Windows
 
 Windows can place a shortcut in the Startup folder:
 
@@ -80,22 +115,22 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-startup-windows.ps1
 
 Remove it with `scripts\uninstall-startup-windows.ps1`.
 
-App launching, dictation shortcuts, and mic volume control currently use macOS APIs. The Windows shortcut can start the process, but full key control is macOS-only for now.
+App launching, dictation shortcuts, per-app speaker mute, and mic volume control currently use macOS APIs. The Windows shortcut can start the process, but full desk control is macOS-only for now.
 
-### Controls
+## Controls
 
-D200:
+### D200
 
 - Target keys open that app. Pressing the same app again only brings it forward
-- The wide display is MUTE / UNMUTE for the selected app
+- The wide display shows the selected app and mutes or unmutes that app
 - `MASTER` mutes or unmutes the mic for every app
 - `APP MUTE` mutes the selected app mic path and its speaker
 - `COPY` sends Cmd+C
-- `FOCUS` brings the current target forward
+- `FOCUS` brings the current target forward and says its name
 - `PASTE` sends Cmd+V
 - Open `Ulanzi Mic Pad.app` to drag keys into a new order and mute or unmute each app
 
-AU05:
+### AU05
 
 - Mic starts dictation in the frontmost app. Press again to stop
 - Middle check key stops dictation if needed, then sends with Enter
@@ -111,125 +146,41 @@ Default dictation shortcuts:
 
 Change shortcuts in `~/.ulanzi-desk.json`.
 
-### Test
+<!-- Add your controls demo video here -->
+<!-- Example: [Desk controls walkthrough](docs/videos/controls.mp4) -->
+
+## Safety
+
+- No Ulanzi Studio dependency
+- No cloud service and no account
+- Helper apps stay on the Mac: `NodeMic` for keys, `AppMute` for per-app speaker mute
+- macOS asks before Accessibility, Input Monitoring, and System Audio Recording
+- Source is in this repo; you can read the USB protocol, mute path, and installer scripts
+
+## Test
 
 ```bash
 yarn test
 ```
 
-## فارسی
+## Support the project
 
-### سخت‌افزار
+If this desk driver saved you from Ulanzi Studio and made the D200 and AU05 actually useful on a Mac, a small donation keeps the hardware work going and helps cover the time spent making mute, dictation, and login startup reliable.
 
-| دستگاه | نقش | USB |
-| --- | --- | --- |
-| D200 | ۱۳ کلید LCD و نمایشگر عریض | `2207:0019` |
-| AU05 | میکروفون، ۳ کلید، ولوم | دانگل `FFF1:00DD` |
+**Contact / donations:** [aprin.farbod@gmail.com](mailto:aprin.farbod@gmail.com)
 
-قبل از اجرا Ulanzi Studio را کامل ببند. هر دو برنامه نمی‌توانند هم‌زمان دستگاه USB را بگیرند.
+### Donate with PayPal
 
-### اجرا روی مک
+PayPal can send a donation to `aprin.farbod@gmail.com`.
 
-Node 20 به بالا، Yarn و Xcode Command Line Tools لازم است (`xcode-select --install`).
+[![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate/?business=aprin.farbod%40gmail.com&currency_code=EUR)
 
-کلون و فعال‌سازی با یک دستور:
-
-```bash
-git clone https://github.com/Farbod29/Ulanzi_MiC_pad.git
-cd Ulanzi_MiC_pad
-./install.sh
-```
-
-`./install.sh` وابستگی‌ها را نصب می‌کند، `NodeMic.app` و `AppMute.app` را در `~/Applications` می‌سازد، برنامه را در `~/Library/Application Support/UlanziMicPad` کپی می‌کند، درایور را اجرا می‌کند و استارتاپ لاگین را روشن می‌کند.
-
-یک بار این اجازه‌ها را بده:
-
-1. **Accessibility**: `NodeMic` را روشن کن
-2. **Input Monitoring**: `NodeMic` را روشن کن
-3. اولین `APP MUTE` ممکن است **System Audio Recording** بخواهد: `AppMute` را اجازه بده
-
-اگر صفحه دک روشن شد ولی کلیدها کار نکرد، معمولاً همین سه تا خاموش‌اند. استارتاپ لاگین اجازه Terminal را به ارث نمی‌برد. بعد از rebuild، `NodeMic` را از Accessibility حذف کن و دوباره `~/Applications/NodeMic.app` را اضافه کن.
-
-فایل تنظیمات: `~/.ulanzi-desk.json`. مقدار `app` باید همان اسم اپ در مک باشد، مثلاً `Cursor` یا `Google Chrome`.
-
-### استارتاپ مک
-
-`./install.sh` استارتاپ لاگین را هم روشن می‌کند. بعد از `git pull` دوباره همین را بزن:
-
-```bash
-./install.sh
-```
-
-یا:
-
-```bash
-yarn setup
-```
-
-این دستور برنامه را در `~/Library/Application Support/UlanziMicPad` کپی می‌کند، LaunchAgent می‌سازد و موقع لاگین بالا می‌آورد. کپی لازم است چون macOS به LaunchAgent اجازه خواندن Desktop و Documents و Downloads را نمی‌دهد. لاگ: `~/Library/Logs/ulanzi-desk.log`.
-
-خاموش کردن استارتاپ:
-
-```bash
-yarn startup:off
-```
-
-اگر بخواهی خودت دستی اجرا کنی:
-
-```bash
-./scripts/start-desk.sh
-./scripts/ready-mic.sh
-```
-
-### استارتاپ ویندوز
-
-میانبر استارتاپ ویندوز با این دستور ساخته می‌شود:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-startup-windows.ps1
-```
-
-حذف میانبر: `scripts\uninstall-startup-windows.ps1`.
-
-باز کردن اپ، شورتکات دیکته و ولوم میکروفون فعلاً با API مک کار می‌کند. میانبر ویندوز می‌تواند پروسه را اجرا کند، ولی کنترل کامل کلیدها فعلاً فقط روی مک است.
-
-### کنترل‌ها
-
-D200:
-
-- کلید هدف همان اپ را باز می‌کند. زدن دوباره فقط همان اپ را جلو می‌آورد
-- نمایشگر عریض MUTE / UNMUTE اپ انتخاب‌شده است
-- `MASTER` میکروفون همه اپ‌ها را میوت یا آن‌میوت می‌کند
-- `APP MUTE` میکروفون و اسپیکر اپ انتخاب‌شده را میوت می‌کند
-- `COPY` همان Cmd+C را می‌فرستد
-- `FOCUS` اپ فعلی را جلو می‌آورد
-- `PASTE` همان Cmd+V را می‌فرستد
-- `Ulanzi Mic Pad.app` را باز کن تا دکمه‌ها را بکشی و هر اپ را جدا میوت یا آن‌میوت کنی
-
-AU05:
-
-- میکروفون دیکته اپ جلویی را شروع می‌کند. دوباره بزنی ضبط قطع می‌شود
-- دکمه وسط، اگر ضبط روشن باشد اول قطع می‌کند، بعد با Enter می‌فرستد
-- ضربدر دیکته را کنسل می‌کند تا از اول ضبط کنی
-- ولوم چپ و راست هدف‌ها را حلقه‌ای عوض می‌کند و از آخر به اول برمی‌گردد
-
-شورتکات پیش‌فرض دیکته:
-
-- Cursor: `Cmd+Shift+Space`
-- Claude: `Cmd+D`
-- ChatGPT: `Cmd+Shift+D`
-- Antigravity: `Ctrl+M`
-
-شورتکات‌ها در `~/.ulanzi-desk.json` قابل تغییرند.
-
-### تست
-
-```bash
-yarn test
-```
+Direct link: [https://www.paypal.com/donate/?business=aprin.farbod%40gmail.com&currency_code=EUR](https://www.paypal.com/donate/?business=aprin.farbod%40gmail.com&currency_code=EUR)
 
 ## Protocol notes
 
 D200 framing follows the MIT Companion/strmdck work. AU05 framing follows the MIT vibekey-driver and ulanzi-au05-keys notes.
 
-License: MIT
+## License
+
+MIT. Copyright (c) 2026 Farbod Aprin.

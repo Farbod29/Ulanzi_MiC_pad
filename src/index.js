@@ -71,6 +71,39 @@ import {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SETTINGS_PORT = 17321
 
+const SOUND_FILES = {
+  start: 'mic-start.wav',
+  stop: 'mic-stop.wav',
+  confirm: 'mic-confirm.wav',
+  cancel: 'mic-cancel.wav',
+}
+const SPOKEN_APP = {
+  cursor: 'Cursor',
+  claude: 'Claude',
+  chatgpt: 'ChatGPT',
+  antigravity: 'Antigravity',
+  codex: 'Codex',
+  chrome: 'Chrome',
+  terminal: 'Terminal',
+  finder: 'Finder',
+}
+
+function playCue(kind) {
+  if (process.platform !== 'darwin') return
+  const file = join(ROOT, 'sounds', SOUND_FILES[kind] ?? SOUND_FILES.start)
+  if (!existsSync(file)) return
+  const player = spawn('afplay', ['-v', '0.42', file], { stdio: 'ignore', detached: true })
+  player.unref()
+}
+
+function speakApp(target) {
+  if (process.platform !== 'darwin') return
+  const name = SPOKEN_APP[target.id] || target.app || target.label
+  if (!name) return
+  const speaker = spawn('say', ['-v', 'Samantha', name], { stdio: 'ignore', detached: true })
+  speaker.unref()
+}
+
 function listDevices() {
   for (const d of HID.devices()) {
     const tag =
@@ -157,7 +190,21 @@ class Desk {
   keyPng(index) {
     const slot = LCD_SLOTS[index]
     const target = this.current()
-    if (!slot || (slot.col === 3 && slot.row === 2)) return { ...slot }
+    if (!slot) return { ...slot }
+    if (slot.col === 3 && slot.row === 2) {
+      const muted = this.appMuted.has(target.id)
+      return {
+        ...slot,
+        png: renderKey({
+          width: 392,
+          height: 196,
+          title: muted ? 'MUTED' : target.label,
+          subtitle: muted ? target.label : 'MUTE APP',
+          muted,
+          bg: muted ? [120, 24, 24] : [24, 36, 52],
+        }),
+      }
+    }
     const parsed = parseKey(this.keys[index])
     if (parsed.type === 'target') {
       const item = this.targetById(parsed.id)
@@ -200,39 +247,26 @@ class Desk {
     return { ...slot, png: renderKey({ title: '', bg: [16, 16, 18] }) }
   }
 
-  widePng() {
-    const target = this.current()
-    const appMuted = this.appMuted.has(target.id)
-    return renderKey({
-      width: 458,
-      height: 196,
-      title: appMuted ? 'UNMUTE' : 'MUTE',
-      subtitle: this.listening ? `TALK ${target.label}` : target.label,
-      muted: appMuted,
-      bg: appMuted ? [90, 18, 18] : [16, 42, 32],
-    })
-  }
-
-  holdWideImage() {
+  holdWideMute() {
     if (!this.d200) return
-    writeD200(this.d200, buildSimplePacket(Command.SET_SMALL_WINDOW, encodeSmallWindow({ mode: 2 })))
+    writeD200(this.d200, buildSimplePacket(Command.SET_SMALL_WINDOW, encodeSmallWindow({ mode: 0 })))
   }
 
   async paint(indexes = null) {
     if (!this.d200) return
-    const wide = this.widePng()
     if (!indexes || !this.painted) {
       const buttons = LCD_SLOTS.map((_, index) => this.keyPng(index))
-      const zip = await buildButtonZip(buttons, wide)
+      const zip = await buildButtonZip(buttons)
       for (const packet of buildChunkedPackets(Command.SET_BUTTONS, zip)) writeD200(this.d200, packet)
-      this.holdWideImage()
+      this.holdWideMute()
       this.painted = true
       return
     }
-    const buttons = [...new Set(indexes)].map((index) => this.keyPng(index))
-    const zip = await buildPartialZip(buttons, wide)
+    const wideIndex = LCD_SLOTS.findIndex((slot) => slot.col === 3 && slot.row === 2)
+    const buttons = [...new Set([...indexes, wideIndex])].map((index) => this.keyPng(index))
+    const zip = await buildPartialZip(buttons)
     for (const packet of buildChunkedPackets(Command.PARTIAL_BUTTONS, zip)) writeD200(this.d200, packet)
-    this.holdWideImage()
+    this.holdWideMute()
   }
 
   writeAu05(message) {
@@ -307,6 +341,7 @@ class Desk {
       masterMuted: this.muted,
       appMuted: [...this.appMuted],
       listening: this.listening,
+      sounds: this.config.sounds !== false,
     }
   }
 
@@ -321,7 +356,27 @@ class Desk {
       brightness: this.config.brightness ?? 80,
       targets: this.targets,
       keys: this.keys,
+      sounds: this.config.sounds !== false,
     })
+  }
+
+  soundsOn() {
+    return this.config.sounds !== false
+  }
+
+  cue(kind) {
+    if (this.soundsOn()) playCue(kind)
+  }
+
+  async setSounds(enabled) {
+    this.config.sounds = Boolean(enabled)
+    saveConfig({
+      brightness: this.config.brightness ?? 80,
+      targets: this.targets,
+      keys: this.keys,
+      sounds: this.config.sounds,
+    })
+    console.log(`SOUNDS ${this.config.sounds ? 'on' : 'off'}`)
   }
 
   nudge(step) {
@@ -358,7 +413,7 @@ class Desk {
     if (parsed.action === 'appMute') await this.toggleAppMute()
     if (parsed.action === 'copy') await this.copyClipboard()
     if (parsed.action === 'masterMute') await this.setMuted(!this.muted)
-    if (parsed.action === 'focus' && this.current().app) await openApp(this.current().app)
+    if (parsed.action === 'focus') await this.announceFocus()
     if (parsed.action === 'paste') await this.pasteClipboard()
   }
 
@@ -396,16 +451,14 @@ class Desk {
       await sendChords(target.voice ?? [])
       this.listening = false
       this.applyLight(!this.muted)
+      this.cue('stop')
       console.log(`STOP -> ${target.label} (${target.app || 'front'})`)
       await this.paint()
       return
     }
     await sendChords(target.voice ?? [])
     this.listening = true
-    if (process.platform === 'darwin') {
-      const beep = spawn('afplay', ['/System/Library/Sounds/Tink.aiff'], { stdio: 'ignore', detached: true })
-      beep.unref()
-    }
+    this.cue('start')
     console.log(`TALK -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
@@ -419,6 +472,13 @@ class Desk {
     return target
   }
 
+  async announceFocus() {
+    const target = this.current()
+    if (target.app) await openApp(target.app)
+    if (this.soundsOn()) speakApp(target)
+    console.log(`FOCUS -> ${target.label} (${target.app || 'front'})`)
+  }
+
   async sendVoice() {
     const target = await this.focusedTarget()
     if (this.listening) {
@@ -427,6 +487,7 @@ class Desk {
       this.listening = false
     }
     await sendKey(KEY.return)
+    this.cue('confirm')
     console.log(`SEND -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
@@ -435,6 +496,7 @@ class Desk {
     const target = await this.focusedTarget()
     await sendKey(KEY.escape)
     this.listening = false
+    this.cue('cancel')
     console.log(`CANCEL -> ${target.label} (${target.app || 'front'})`)
     await this.paint()
   }
@@ -477,7 +539,6 @@ class Desk {
         if (!this.d200) return
         try {
           writeD200(this.d200, buildSimplePacket(Command.SET_BRIGHTNESS, encodeBrightness(this.config.brightness ?? 80)))
-          this.holdWideImage()
         } catch (err) {
           console.error('D200 keepalive', err)
           try {
@@ -633,6 +694,12 @@ function startSettingsServer(desk) {
         sendJson(res, 200, desk.snapshot())
         return
       }
+      if (req.method === 'POST' && url.pathname === '/api/sounds') {
+        const body = await readBody(req)
+        await desk.setSounds(Boolean(body.enabled))
+        sendJson(res, 200, desk.snapshot())
+        return
+      }
       if (req.method === 'POST' && url.pathname === '/api/master') {
         const body = await readBody(req)
         await desk.setMuted(Boolean(body.muted))
@@ -647,6 +714,7 @@ function startSettingsServer(desk) {
           brightness: body.brightness ?? desk.config.brightness ?? 80,
           targets,
           keys,
+          sounds: body.sounds ?? desk.config.sounds !== false,
         })
         await desk.paint()
         sendJson(res, 200, desk.snapshot())
@@ -658,6 +726,7 @@ function startSettingsServer(desk) {
           brightness: defaults.brightness ?? 80,
           targets: defaults.targets,
           keys: defaultKeys(defaults.targets),
+          sounds: true,
         })
         await desk.paint()
         sendJson(res, 200, desk.snapshot())

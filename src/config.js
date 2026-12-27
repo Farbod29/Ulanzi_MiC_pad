@@ -58,6 +58,7 @@ export function normalizeConfig(defaults, saved = {}) {
     brightness: saved.brightness ?? defaults.brightness ?? 80,
     targets,
     keys,
+    sounds: saved.sounds !== false,
   }
 }
 

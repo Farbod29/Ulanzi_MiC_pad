@@ -50,7 +50,8 @@
       cursor: grab;
       user-select: none;
     }
-    .key.wide { grid-column: span 2; background: #163226; }
+    .key.wide { grid-column: span 2; background: #1a2230; cursor: pointer; }
+    .key.wide strong { font-size: 28px; letter-spacing: 1px; }
     .key.muted { background: #4a1616; }
     .key.active { outline: 2px solid #2fbf71; }
     .key.drag { opacity: .45; }
@@ -107,7 +108,9 @@
       <div class="apps" id="apps"></div>
       <div class="row">
         <button class="mute" id="master">Master mute</button>
+        <button class="ghost" id="sounds">Sounds on</button>
       </div>
+      <p class="status">FOCUS opens the selected app and says its name. Mic, confirm, and cancel use short cues.</p>
     </section>
   </main>
   <script>
@@ -115,7 +118,7 @@
       appMute: { title: 'APP MUTE', sub: 'selected' },
       copy: { title: 'COPY', sub: 'CMD C' },
       masterMute: { title: 'MASTER', sub: 'mute' },
-      focus: { title: 'FOCUS', sub: 'app' },
+      focus: { title: 'FOCUS', sub: 'open + say' },
       paste: { title: 'PASTE', sub: 'CMD V' },
     }
     let state = null
@@ -135,6 +138,19 @@
 
     function targetById(id) {
       return state.targets.find((item) => item.id === id)
+    }
+
+    function clockText() {
+      return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    }
+
+    function dateText() {
+      return new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
+    }
+
+    function tickClock() {
+      const clock = document.getElementById('wide-clock')
+      if (clock) clock.textContent = clockText()
     }
 
     function keyView(token) {
@@ -185,17 +201,16 @@
         })
         deck.appendChild(el)
       })
-      const wide = document.createElement('div')
       const selected = targetById(state.selectedId)
-      const selectedMuted = selected && state.appMuted.includes(selected.id)
-      wide.className = 'key wide' + (selectedMuted ? ' muted' : '')
-      const wideLogo = selected?.logo ? `<img src="/icons/${selected.logo}.png" alt="" />` : ''
-      wide.innerHTML = `${wideLogo}<strong>${selectedMuted ? 'UNMUTE' : 'MUTE'}</strong><small>${selected?.label || ''}</small>`
-      wide.style.cursor = 'pointer'
+      const wideMuted = selected ? state.appMuted.includes(selected.id) : false
+      const wide = document.createElement('div')
+      wide.className = 'key wide' + (wideMuted ? ' muted' : '')
+      wide.draggable = false
+      wide.innerHTML = `<strong>${wideMuted ? 'MUTED' : (selected?.label || 'APP')}</strong><small>${wideMuted ? (selected?.label || '') : 'mute selected app'}</small>`
       wide.onclick = async () => {
         if (!selected) return
         try {
-          state = await api('/api/mute', { id: selected.id, muted: !selectedMuted })
+          state = await api('/api/mute', { id: selected.id, muted: !wideMuted })
           lastState = JSON.stringify(state)
           render()
         } catch (err) {
@@ -230,6 +245,7 @@
         apps.appendChild(row)
       })
       document.getElementById('master').textContent = state.masterMuted ? 'Master unmute' : 'Master mute'
+      document.getElementById('sounds').textContent = state.sounds ? 'Sounds on' : 'Sounds off'
     }
 
     async function refresh() {
@@ -263,6 +279,15 @@
         document.getElementById('status').textContent = err.message
       }
     }
+    document.getElementById('sounds').onclick = async () => {
+      try {
+        state = await api('/api/sounds', { enabled: !state.sounds })
+        lastState = JSON.stringify(state)
+        render()
+      } catch (err) {
+        document.getElementById('status').textContent = err.message
+      }
+    }
     document.addEventListener('pointerdown', () => { holding = true })
     document.addEventListener('pointerup', () => { setTimeout(() => { holding = false }, 250) })
     document.addEventListener('pointercancel', () => { holding = false })
@@ -270,6 +295,7 @@
       document.getElementById('status').textContent = err.message
     })
     setInterval(() => refresh().catch(() => {}), 2000)
+    setInterval(tickClock, 1000)
   </script>
 </body>
 </html>

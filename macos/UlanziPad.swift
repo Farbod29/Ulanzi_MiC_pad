@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard webView.url?.host == "127.0.0.1" else { return }
     retry?.invalidate()
     retry = nil
   }
