@@ -49,6 +49,7 @@ test('AU05 light commands match the Studio field layout', () => {
   assert.deepEqual(parseLightReply([0x81, 0x0b, 0x88, 0x11, 0x00, 0x00, 0x02, 0x07]), {
     mode: 2,
     brightness: 7,
+    alwaysOn: [0, 0, 0, 0],
   })
 })
 

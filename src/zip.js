@@ -24,6 +24,10 @@ async function compress(manifest, icons, dummy) {
   })
 }
 
+export async function buildPartialZip(buttons, backgroundPng) {
+  return buildButtonZip(buttons, backgroundPng)
+}
+
 export async function buildButtonZip(buttons, backgroundPng) {
   const manifest = {}
   const icons = new Map()

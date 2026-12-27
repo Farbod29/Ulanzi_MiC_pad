@@ -10,15 +10,22 @@ import {
   AU05_USAGE_PAGE,
   AU05_VENDOR_ID,
   HEARTBEAT,
+  LIGHT_BRIGHTNESS_MAX,
+  LIGHT_MODE_OFF,
+  LIGHT_MODE_WORKING,
   decodeReport,
   encodeReport,
   handshake,
   handshakeOk,
   hooks,
   isHeartbeat,
+  lightAlwaysOn,
   lightBrightness,
+  lightCommit,
   lightMode,
   lightQuery,
+  lightWorkTime,
+  lightWorkType,
   micEnable,
   parseKeyEvent,
   parseLightReply,
@@ -36,9 +43,20 @@ import {
   slotFromIndex,
 } from './d200-protocol.js'
 import { loadIcon } from './icons.js'
-import { KEY, appMatches, frontmostApp, openApp, sendChords, sendKey, setSystemInputMuted, waitForApp } from './mac.js'
+import {
+  KEY,
+  appMatches,
+  bundleIdForApp,
+  frontmostApp,
+  openApp,
+  sendChords,
+  sendKey,
+  setAppSpeakerMuted,
+  setSystemInputMuted,
+  waitForApp,
+} from './mac.js'
 import { renderKey } from './png.js'
-import { buildButtonZip } from './zip.js'
+import { buildButtonZip, buildPartialZip } from './zip.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CONFIG_PATH = join(homedir(), '.ulanzi-desk.json')
@@ -110,6 +128,10 @@ class Desk {
     this.writeChain = Promise.resolve()
     this.au05Timer = null
     this.d200Timer = null
+    this.lightTimer = null
+    this.knobDelta = 0
+    this.knobTimer = null
+    this.painted = false
   }
 
   dropAu05() {
@@ -129,56 +151,74 @@ class Desk {
     return this.writeChain
   }
 
-  async paint() {
-    if (!this.d200) return
+  keyPng(index) {
+    const slot = LCD_SLOTS[index]
     const target = this.current()
-    const buttons = LCD_SLOTS.map((slot, index) => {
-      if (slot.col === 3 && slot.row === 2) return { ...slot }
-      if (index < this.targets.length) {
-        const item = this.targets[index]
-        const active = index === this.selected
-        const muted = this.appMuted.has(item.id)
-        return {
-          ...slot,
-          png: renderKey({
-            title: muted ? 'MUTED' : item.label,
-            logo: item.logo,
-            icon: loadIcon(item.logo),
-            muted,
-            bg: muted ? [90, 22, 22] : active ? [20, 110, 70] : item.color ?? [28, 28, 32],
-          }),
-        }
+    if (!slot || (slot.col === 3 && slot.row === 2)) return { ...slot }
+    if (index < this.targets.length) {
+      const item = this.targets[index]
+      const active = index === this.selected
+      const muted = this.appMuted.has(item.id)
+      return {
+        ...slot,
+        png: renderKey({
+          title: muted ? 'MUTED' : item.label,
+          logo: item.logo,
+          icon: loadIcon(item.logo),
+          muted,
+          bg: muted ? [90, 22, 22] : active ? [20, 110, 70] : item.color ?? [28, 28, 32],
+        }),
       }
-      if (index === 8) {
-        return { ...slot, png: renderKey({ title: 'APP', subtitle: 'MUTE', bg: [72, 28, 28] }) }
+    }
+    if (index === 8) {
+      return { ...slot, png: renderKey({ title: 'APP', subtitle: 'MUTE', bg: [72, 28, 28] }) }
+    }
+    if (index === 9) {
+      return { ...slot, png: renderKey({ title: 'COPY', subtitle: 'CMD C', bg: [28, 56, 88] }) }
+    }
+    if (index === 10) {
+      return {
+        ...slot,
+        png: renderKey({
+          title: this.muted ? 'MUTED' : 'MASTER',
+          logo: 'mic',
+          bg: this.muted ? [140, 28, 28] : [20, 90, 50],
+        }),
       }
-      if (index === 10) {
-        return {
-          ...slot,
-          png: renderKey({
-            title: this.muted ? 'MUTED' : 'MASTER',
-            logo: 'mic',
-            bg: this.muted ? [140, 28, 28] : [20, 90, 50],
-          }),
-        }
-      }
-      if (index === 11) {
-        return { ...slot, png: renderKey({ title: 'FOCUS', subtitle: target.label, bg: [32, 48, 88] }) }
-      }
-      if (index === 12) {
-        return { ...slot, png: renderKey({ title: 'NEXT', subtitle: 'TARGET', bg: [48, 40, 24] }) }
-      }
-      return { ...slot, png: renderKey({ title: '', bg: [16, 16, 18] }) }
-    })
-    const wide = renderKey({
+    }
+    if (index === 11) {
+      return { ...slot, png: renderKey({ title: 'FOCUS', subtitle: target.label, bg: [32, 48, 88] }) }
+    }
+    if (index === 12) {
+      return { ...slot, png: renderKey({ title: 'PASTE', subtitle: 'CMD V', bg: [28, 72, 56] }) }
+    }
+    return { ...slot, png: renderKey({ title: '', bg: [16, 16, 18] }) }
+  }
+
+  widePng() {
+    const target = this.current()
+    return renderKey({
       width: 458,
       height: 196,
       title: this.muted ? 'MUTED' : 'LIVE',
       subtitle: this.listening ? `TALK ${target.label}` : target.label,
       bg: this.muted ? [90, 18, 18] : [16, 42, 32],
     })
-    const zip = await buildButtonZip(buttons, wide)
-    for (const packet of buildChunkedPackets(Command.SET_BUTTONS, zip)) writeD200(this.d200, packet)
+  }
+
+  async paint(indexes = null) {
+    if (!this.d200) return
+    const wide = this.widePng()
+    if (!indexes || !this.painted) {
+      const buttons = LCD_SLOTS.map((_, index) => this.keyPng(index))
+      const zip = await buildButtonZip(buttons, wide)
+      for (const packet of buildChunkedPackets(Command.SET_BUTTONS, zip)) writeD200(this.d200, packet)
+      this.painted = true
+      return
+    }
+    const buttons = [...new Set(indexes)].map((index) => this.keyPng(index))
+    const zip = await buildPartialZip(buttons, wide)
+    for (const packet of buildChunkedPackets(Command.PARTIAL_BUTTONS, zip)) writeD200(this.d200, packet)
   }
 
   writeAu05(message) {
@@ -191,8 +231,16 @@ class Desk {
   }
 
   applyLight(live) {
-    this.writeAu05(lightMode(live ? 2 : 3))
-    this.writeAu05(lightBrightness(live ? 12 : 1))
+    const level = live ? 16 : 0
+    this.writeAu05(lightMode(live ? LIGHT_MODE_WORKING : LIGHT_MODE_OFF))
+    this.writeAu05(lightBrightness(live ? 15 : 1))
+    this.writeAu05(lightBrightness(live ? level : 1))
+    for (let led = 0; led < 4; led++) {
+      this.writeAu05(lightWorkType(led, live ? 1 : 0))
+      this.writeAu05(lightWorkTime(led, live ? 255 : 0))
+      this.writeAu05(lightAlwaysOn(led, live ? level : 0))
+    }
+    this.writeAu05(lightCommit())
     this.writeAu05(lightQuery())
   }
 
@@ -206,25 +254,48 @@ class Desk {
   }
 
   async toggleAppMute() {
-    const name = await frontmostApp()
-    const target =
-      this.targets.find((item) => appMatches(name, item.app)) ?? this.current()
-    if (this.appMuted.has(target.id)) this.appMuted.delete(target.id)
-    else this.appMuted.add(target.id)
-    console.log(`${this.appMuted.has(target.id) ? 'APP MUTE' : 'APP LIVE'} -> ${target.label}`)
-    await this.paint()
+    const target = this.current()
+    const muted = !this.appMuted.has(target.id)
+    if (muted) this.appMuted.add(target.id)
+    else this.appMuted.delete(target.id)
+    const bundle = target.bundle || (await bundleIdForApp(target.app))
+    try {
+      if (bundle) await setAppSpeakerMuted(bundle, muted)
+    } catch (err) {
+      console.error('speaker mute failed', err.message)
+    }
+    console.log(`${muted ? 'APP MUTE' : 'APP LIVE'} -> ${target.label}`)
+    await this.paint([this.selected, 8, 11])
   }
 
   async select(index, launch) {
     if (!this.targets.length) return
+    const previous = this.selected
     this.selected = ((index % this.targets.length) + this.targets.length) % this.targets.length
     const target = this.current()
     console.log(`target ${target.label}`)
     if (launch && target.app) await openApp(target.app)
-    await this.paint()
+    await this.paint([previous, this.selected, 11])
+  }
+
+  nudge(step) {
+    this.knobDelta += step
+    if (this.knobTimer) return
+    this.knobTimer = setTimeout(() => {
+      const delta = this.knobDelta
+      this.knobDelta = 0
+      this.knobTimer = null
+      if (delta) this.queue(() => this.select(this.selected + delta, false))
+    }, 24)
   }
 
   async onD200(event) {
+    if (event.type === 'encoder') {
+      if (event.action === 'left') this.nudge(-1)
+      if (event.action === 'right') this.nudge(1)
+      if (event.action === 'press') await this.select(this.selected, true)
+      return
+    }
     if (event.action !== 'press') return
     const slot = slotFromIndex(event.index)
     if (!slot) return
@@ -234,9 +305,20 @@ class Desk {
       return
     }
     if (index === 8) await this.toggleAppMute()
+    if (index === 9) await this.copyClipboard()
     if (index === 10) await this.setMuted(!this.muted)
     if (index === 11 && this.current().app) await openApp(this.current().app)
-    if (index === 12) await this.select(this.selected + 1, true)
+    if (index === 12) await this.pasteClipboard()
+  }
+
+  async copyClipboard() {
+    await sendKey(KEY.c, ['command'])
+    console.log('COPY')
+  }
+
+  async pasteClipboard() {
+    await sendKey(KEY.v, ['command'])
+    console.log('PASTE')
   }
 
   async focusedTarget() {
@@ -308,8 +390,8 @@ class Desk {
     if (name === 'check') await this.sendVoice()
     if (name === 'cancel') await this.cancelVoice()
     if (name === 'knob') await this.select(this.selected, true)
-    if (name === 'right') await this.select(this.selected + 1, false)
-    if (name === 'left') await this.select(this.selected - 1, false)
+    if (name === 'right') this.nudge(1)
+    if (name === 'left') this.nudge(-1)
   }
 
   startD200(quiet = false) {
@@ -330,7 +412,9 @@ class Desk {
         this.d200?.close()
       } catch {}
       this.d200 = null
+      this.painted = false
     })
+    this.painted = false
     writeD200(this.d200, buildSimplePacket(Command.SET_BRIGHTNESS, encodeBrightness(this.config.brightness ?? 80)))
     this.queue(() => this.paint())
     if (!this.d200Timer) {
@@ -367,13 +451,18 @@ class Desk {
         this.au05.write([...encodeReport(hooks(true))])
         this.writeAu05(micEnable(!this.muted))
         this.applyLight(!this.muted)
+        if (!this.lightTimer) {
+          this.lightTimer = setInterval(() => this.applyLight(!this.muted), 40000)
+        }
         console.log('AU05 session ready')
         return
       }
       if (isHeartbeat(plain)) return
       const light = parseLightReply(plain)
       if (light) {
-        console.log(`AU05 light mode=${light.mode} brightness=${light.brightness}`)
+        console.log(
+          `AU05 light mode=${light.mode} brightness=${light.brightness} alwaysOn=${light.alwaysOn.join(',')}`,
+        )
         return
       }
       const key = parseKeyEvent(plain)
@@ -418,6 +507,17 @@ if (process.argv.includes('--devices')) {
   process.exit(0)
 }
 
+function startAppMute() {
+  if (process.platform !== 'darwin') return
+  const app = join(homedir(), 'Applications/AppMute.app')
+  if (!existsSync(app)) {
+    console.log('AppMute.app missing')
+    return
+  }
+  spawn('open', ['-a', app], { stdio: 'ignore', detached: true }).unref()
+}
+
+startAppMute()
 const desk = new Desk(loadConfig())
 desk.startD200()
 desk.startAu05()

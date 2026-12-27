@@ -74,15 +74,17 @@ D200:
 
 - Target keys open that app and make it the mic target
 - `LIVE` / `MUTED` toggles mute
+- `APP MUTE` mutes the selected app mic path and its speaker
+- `COPY` sends Cmd+C
 - `FOCUS` brings the current target forward
-- `NEXT` selects the next target
+- `PASTE` sends Cmd+V
 
 AU05:
 
-- Mic starts or stops dictation in the selected app
+- Mic starts dictation in the frontmost app
 - Middle check key stops dictation if needed, then sends with Enter
 - X cancels dictation so you can record again
-- Knob left/right changes the target
+- Knob left/right cycles targets and wraps from the last app back to the first
 
 Default dictation shortcuts:
 
@@ -166,15 +168,17 @@ D200:
 
 - کلید هدف، همان اپ را باز می‌کند و مقصد میکروفون می‌گذارد
 - `LIVE` / `MUTED` میوت را عوض می‌کند
+- `APP MUTE` میکروفون و اسپیکر اپ انتخاب‌شده را میوت می‌کند
+- `COPY` همان Cmd+C را می‌فرستد
 - `FOCUS` اپ فعلی را جلو می‌آورد
-- `NEXT` هدف بعدی را انتخاب می‌کند
+- `PASTE` همان Cmd+V را می‌فرستد
 
 AU05:
 
-- میکروفون دیکته اپ انتخاب‌شده را شروع یا قطع می‌کند
+- میکروفون دیکته اپ جلویی را شروع می‌کند
 - دکمه وسط، اگر ضبط روشن باشد اول قطع می‌کند، بعد با Enter می‌فرستد
 - ضربدر دیکته را کنسل می‌کند تا از اول ضبط کنی
-- ولوم چپ و راست هدف را عوض می‌کند
+- ولوم چپ و راست هدف‌ها را حلقه‌ای عوض می‌کند و از آخر به اول برمی‌گردد
 
 شورتکات پیش‌فرض دیکته:
 

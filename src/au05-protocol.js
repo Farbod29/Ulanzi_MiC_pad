@@ -85,6 +85,11 @@ export function hooks(enabled) {
 export function micEnable(enabled) {
   return [0x01, 0x01, 0x2a, 0x00, enabled ? 1 : 0]
 }
+export const LIGHT_MODE_WORKING = 1
+export const LIGHT_MODE_ALL_ON = 2
+export const LIGHT_MODE_OFF = 3
+export const LIGHT_BRIGHTNESS_MAX = 20
+
 export function lightQuery() {
   return [0x01, 0x0b, 0x88, 0x01]
 }
@@ -92,11 +97,39 @@ export function lightMode(mode) {
   return [0x01, 0x0b, 0x88, 0x04, 0x01, 0x00, mode]
 }
 export function lightBrightness(level) {
-  return [0x01, 0x0b, 0x88, 0x04, 0x02, 0x00, 0x00, level]
+  const clamped = Math.max(0, Math.min(LIGHT_BRIGHTNESS_MAX, Math.round(level)))
+  return [0x01, 0x0b, 0x88, 0x04, 0x02, 0x00, 0x00, clamped]
+}
+function lightLedField(selector, led, offset, value) {
+  const body = Array(offset + 5 * led + 1).fill(0)
+  body[0] = 0x01
+  body[1] = 0x0b
+  body[2] = 0x88
+  body[3] = 0x04
+  body[4] = selector
+  body[5] = led
+  body[offset + 5 * led] = value
+  return body
+}
+export function lightWorkType(led, type) {
+  return lightLedField(0x04, led, 8, type)
+}
+export function lightWorkTime(led, time) {
+  return lightLedField(0x08, led, 9, time)
+}
+export function lightAlwaysOn(led, level) {
+  return lightLedField(0x40, led, 12, Math.max(0, Math.min(LIGHT_BRIGHTNESS_MAX, Math.round(level))))
+}
+export function lightCommit() {
+  return [0x01, 0x0b, 0x89, 0x04]
 }
 export function parseLightReply(plain) {
   if (!plain || plain[0] !== 0x81 || plain[1] !== 0x0b || plain[2] !== 0x88 || plain[3] !== 0x11) return null
-  return { mode: plain[6], brightness: plain[7] }
+  return {
+    mode: plain[6],
+    brightness: plain[7],
+    alwaysOn: [0, 1, 2, 3].map((led) => plain[12 + 5 * led] ?? 0),
+  }
 }
 
 export function parseKeyEvent(plain) {

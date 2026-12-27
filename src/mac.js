@@ -33,6 +33,55 @@ function nodeMicSocket() {
   return process.env.NODEMIC_SOCK || join(homedir(), 'Library/Application Support/UlanziMicPad/nodemic.sock')
 }
 
+function appMuteSocket() {
+  return process.env.APPMUTE_SOCK || join(homedir(), 'Library/Application Support/UlanziMicPad/appmute.sock')
+}
+
+async function sendSock(path, payload) {
+  return new Promise((resolve, reject) => {
+    const sock = createConnection(path)
+    let reply = ''
+    const timer = setTimeout(() => {
+      sock.destroy()
+      reject(new Error(`${path} timeout`))
+    }, 2500)
+    sock.on('connect', () => sock.write(payload))
+    sock.on('data', (chunk) => {
+      reply += chunk.toString()
+    })
+    sock.on('end', () => {
+      clearTimeout(timer)
+      const line = reply.trim()
+      if (line.startsWith('OK')) resolve(line)
+      else reject(new Error(line || `${path} failed`))
+    })
+    sock.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+  })
+}
+
+export async function bundleIdForApp(appName) {
+  if (!appName || process.platform !== 'darwin') return ''
+  try {
+    const { stdout } = await execFileAsync('osascript', ['-e', `id of app "${appName}"`])
+    return stdout.trim()
+  } catch (err) {
+    console.error('bundle id failed', appName, err.stderr || err.message)
+    return ''
+  }
+}
+
+export async function setAppSpeakerMuted(bundleId, muted) {
+  if (!bundleId || process.platform !== 'darwin') {
+    console.log(`[dry] speaker mute ${bundleId}=${muted}`)
+    return
+  }
+  const line = await sendSock(appMuteSocket(), `${muted ? 'MUTE' : 'UNMUTE'} ${bundleId}\n`)
+  console.log(`SPEAKER ${muted ? 'MUTE' : 'LIVE'} ${bundleId} ${line}`)
+}
+
 export async function sendKey(key, modifiers = []) {
   if (process.platform !== 'darwin') {
     console.log(`[dry] key ${modifiers.join('+')} ${key}`)
@@ -136,4 +185,6 @@ end tell`
 export const KEY = {
   return: 36,
   escape: 53,
+  c: 8,
+  v: 9,
 }
