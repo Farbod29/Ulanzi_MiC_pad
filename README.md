@@ -8,6 +8,11 @@ Repo: [https://github.com/Farbod29/Ulanzi_MiC_pad](https://github.com/Farbod29/U
 
 <!-- Add your screenshot here -->
 <!-- Example: ![Ulanzi D200 and AU05 on the desk](docs/images/desk.jpg) -->
+<img width="1600" height="1200" alt="image" src="https://github.com/user-attachments/assets/d3626b59-e2df-4657-81cb-991685e893a5" />
+<img width="1200" height="1600" alt="image" src="https://github.com/user-attachments/assets/8e81b1d8-4375-4005-bff6-38f7f7050603" />
+
+<img width="1223" height="882" alt="image" src="https://github.com/user-attachments/assets/bb862df2-66d1-43f8-ade1-0bc7648be1c0" />
+
 
 <!-- Add your demo video here -->
 <!-- Example: [Watch the demo](docs/videos/demo.mp4) -->
